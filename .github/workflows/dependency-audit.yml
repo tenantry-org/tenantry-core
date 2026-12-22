@@ -1,0 +1,94 @@
+name: Dependency audit
+
+# Fails on an advisory about a package the samples, the templates, eng/aot-smoke or the scripts take. CI leaves those as
+# warnings on pull requests and master, since an advisory comes from outside the change it would block
+# (AdvisoriesNotAsErrors in Directory.Build.props); a release fails on them. This audits the committed versions
+# (scripts/audit-dependencies.sh), unlike the weekly dependency lanes, which test newer ones.
+#
+# A failure opens an issue, or updates the one still open. The next audit that passes closes it, so an open issue always
+# means there is something to raise.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # Daily, 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+
+jobs:
+  audit:
+    name: Audit the committed versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      findings: ${{ steps.audit.outputs.findings }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # MinVer needs full history
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json   # the SDK global.json names
+
+      - name: Audit
+        id: audit
+        run: |
+          status=0
+          bash scripts/audit-dependencies.sh "$RUNNER_TEMP/findings.md" || status=$?
+          if [ -s "$RUNNER_TEMP/findings.md" ]; then
+            cat "$RUNNER_TEMP/findings.md" >> "$GITHUB_STEP_SUMMARY"
+            delimiter="findings-$(uuidgen)"
+            { echo "findings<<$delimiter"; cat "$RUNNER_TEMP/findings.md"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+  report:
+    name: Open, update or close the issue
+    needs: audit
+    if: always() && needs.audit.result != 'cancelled' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.audit.result }}
+          FINDINGS: ${{ needs.audit.outputs.findings }}
+        run: |
+          title="Dependency audit failed"
+          number="$(gh issue list --repo "$REPOSITORY" --state open --author "app/github-actions" --limit 200 \
+            --json number,title | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')"
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$REPOSITORY" --comment "The audit passes again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          body="$(printf '%s\n\n%s\n\n%s\n' \
+            "The daily dependency audit failed in $RUN_URL. A release fails on these too." \
+            "${FINDINGS:-The audit itself failed: see the log of the run.}" \
+            "Raise each package an advisory names (CONTRIBUTING.md). The next audit that passes closes this issue.")"
+          if [ -z "$number" ]; then
+            gh issue create --repo "$REPOSITORY" --title "$title" --body "$body"
+            exit 0
+          fi
+          # An edit notifies nobody, so a comment too, but only when what was found has changed
+          before="$(gh issue view "$number" --repo "$REPOSITORY" --json body --jq .body | tr -d '\r' | grep '^- ' || true)"
+          gh issue edit "$number" --repo "$REPOSITORY" --body "$body"
+          if [ "$before" != "$(grep '^- ' <<<"$body" || true)" ]; then
+            gh issue comment "$number" --repo "$REPOSITORY" --body "What the audit finds has changed: $RUN_URL"
+          fi
