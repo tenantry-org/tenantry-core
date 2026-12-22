@@ -32,6 +32,9 @@ jobs:
       run_sonar: >-
         ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/heads/release/')
         && !startsWith(github.base_ref, 'release/') }}
+      # As the release does, so an advisory shows on the release branch, before the tag
+      advisories_as_errors: >-
+        ${{ startsWith(github.ref, 'refs/heads/release/') || startsWith(github.base_ref, 'release/') }}
 
   # Windows, where paths use backslashes: restore and build only (the tests need Docker with Linux containers).
   windows-build:

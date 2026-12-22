@@ -114,6 +114,13 @@ references() { # <project> <version>
   [[ $all -gt 0 && $at -eq $all ]]
 }
 
+# An advisory about a package a template takes is a warning on a pull request (AdvisoriesNotAsErrors, in
+# Directory.Build.props), and an error with AdvisoriesAsErrors=true, as in a release.
+advisories=()
+if [[ "${AdvisoriesAsErrors:-}" != "true" ]]; then
+  advisories=("-warnnotaserror:NU1901;NU1902;NU1903;NU1904")
+fi
+
 for template in tenantry-api tenantry-worker; do
   app="$work/$template"
   log="$work/$template.log"
@@ -130,7 +137,7 @@ for template in tenantry-api tenantry-worker; do
     continue
   fi
   cd "$app"
-  if ! dotnet build Smoke.csproj -c Release -warnaserror > "$log" 2>&1; then
+  if ! dotnet build Smoke.csproj -c Release -warnaserror ${advisories[@]+"${advisories[@]}"} > "$log" 2>&1; then
     echo "FAIL $template (build)" >&2
     sed 's/^/     /' "$log" >&2
     failed=1
