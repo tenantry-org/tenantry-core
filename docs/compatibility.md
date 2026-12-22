@@ -38,7 +38,7 @@ These combinations run the write-isolation suite against a real database on ever
 |----------|------------------|-----------|--------|
 | SQLite (in-memory) | `Microsoft.EntityFrameworkCore.Sqlite` | .NET 10, 11 | Tested (unit suite) |
 | SQL Server 2022 | `Microsoft.EntityFrameworkCore.SqlServer` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
-| PostgreSQL 16 | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, 11.0.0-rc.3 on EF Core 11.0.0 (no 11.0.0 yet) | .NET 10, 11 | Tested |
+| PostgreSQL 16 | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, 11.0.0 | .NET 10, 11 | Tested |
 | MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) 10.0.9 | .NET 10 | Tested |
 | MySQL / MariaDB | `Pomelo.EntityFrameworkCore.MySql` | .NET 10 | Not tested (no EF Core 10 release) |
 | MySQL / MariaDB | any | .NET 11 | Not tested (Pomelo has no EF Core 11 release, and Oracle's `MySql.EntityFrameworkCore` only 11.0.0-preview, built against an EF Core 11 preview) |

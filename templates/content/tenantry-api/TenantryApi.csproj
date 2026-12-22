@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
+    <!-- Microsoft.IdentityModel.Tokens, which JwtBearer brings, allows the vulnerable Microsoft.Bcl.Cryptography 10.0.2: raise it -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
     <PackageReference Include="Tenantry.AspNetCore" Version="TENANTRY_VERSION" />
     <PackageReference Include="Tenantry.EfCore" Version="TENANTRY_VERSION" />
