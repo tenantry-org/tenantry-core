@@ -130,6 +130,7 @@ jobs:
     uses: ./.github/workflows/build-test.yml
     with:
       run_sonar: false
+      advisories_as_errors: true
 
   publish:
     name: Publish to NuGet
