@@ -51,8 +51,6 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <!-- Per-tenant authentication tests (ConfigurePerTenant<JwtBearerOptions>) -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="[$(Net11Version), 12.0.0)" />
-    <!-- The integration tests' direct reference over Npgsql's release candidate (Tenantry.IntegrationTests.csproj) -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="[$(Net11Version), 12.0.0)" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(Net11Version)" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="[$(Net11Version), 12.0.0)" />
     <!-- HybridCache's implementation has no 11.x release yet, so net11.0 takes the 10.x one. A band over two majors
@@ -61,8 +59,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Microsoft.Data.SqlClient allows the vulnerable System.Security.Cryptography.Pkcs 9.0.11; an application raises it, and so does this build -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+    <!-- Packages raised over a vulnerable version another package allows, as an application would raise them:
+         Microsoft.Data.SqlClient allows System.Security.Cryptography.Pkcs 9.0.11, and Microsoft.IdentityModel.Tokens,
+         which JwtBearer brings, Microsoft.Bcl.Cryptography 10.0.2. A minimum, not an exact version, so that the latest
+         dependency lane floats them with the packages that bring them: an exact one fails its restore as a downgrade
+         (NU1605) once one of those needs a newer version. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="[10.0.16, )" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="[10.0.16, )" />
   </ItemGroup>
 
 </Project>

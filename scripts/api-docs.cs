@@ -8,7 +8,7 @@
 // whose docs are MDX: everything outside code is escaped for both, and every type or member name is code.
 // YamlDotNet's version is pinned here rather than in Directory.Packages.props, as no project references it, so there
 // is no second version to keep in step.
-#:package YamlDotNet@18.1.0
+#:package YamlDotNet@18.1.2
 #:property PublishAot=false
 
 using System.Net;
