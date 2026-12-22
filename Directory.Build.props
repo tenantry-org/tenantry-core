@@ -21,6 +21,12 @@
          release, and ci.yml publishes them only in that form. Raise it on master after release/X.Y is cut
          (RELEASING.md). A tagged commit takes its tag's version. -->
     <MinVerMinimumMajorMinor>0.8</MinVerMinimumMajorMinor>
+    <!-- NuGet's audit (NU1901 to NU1904) is a warning in what is not shipped: the samples, eng/aot-smoke and the scripts
+         add this to WarningsNotAsErrors. Otherwise an advisory published overnight, about a package no change touched,
+         fails every pull request. src, the analyzers and the package consumer always fail on one. With
+         AdvisoriesAsErrors=true (an environment variable or a property) these fail too: in the daily audit
+         (scripts/audit-dependencies.sh), and in CI on a release branch and in the release (build-test.yml). -->
+    <AdvisoriesNotAsErrors Condition="'$(AdvisoriesAsErrors)' != 'true'">NU1901;NU1902;NU1903;NU1904</AdvisoriesNotAsErrors>
   </PropertyGroup>
 
 </Project>

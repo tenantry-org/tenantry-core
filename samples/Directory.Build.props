@@ -14,6 +14,8 @@
     <ExcludeFromCodeCoverage>true</ExcludeFromCodeCoverage>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- The advisories a repository leaves as warnings in its samples, if its Directory.Build.props sets any -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);$(AdvisoriesNotAsErrors)</WarningsNotAsErrors>
     <!-- Keep the lock file out of the default items, so SDKs that copy *.json to the output (Worker) don't ship it -->
     <DefaultItemExcludes>$(DefaultItemExcludes);packages.lock.json</DefaultItemExcludes>
   </PropertyGroup>

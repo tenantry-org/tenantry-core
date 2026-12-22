@@ -10,6 +10,13 @@ on:
           analysed on master.
         type: boolean
         default: true
+      advisories_as_errors:
+        description: >
+          Fail on a known vulnerability in a package the samples, the templates, eng/aot-smoke or the scripts take,
+          which is otherwise a warning there (AdvisoriesNotAsErrors in Directory.Build.props). For a release and the
+          branch it is cut from.
+        type: boolean
+        default: false
     secrets:
       SONAR_TOKEN:
         description: SonarCloud's token, needed only when run_sonar is true.
@@ -17,6 +24,9 @@ on:
 
 permissions:
   contents: read   # least privilege; this workflow only reads the repo
+
+env:
+  AdvisoriesAsErrors: ${{ inputs.advisories_as_errors }}   # MSBuild reads it as a property
 
 jobs:
   build-and-test:

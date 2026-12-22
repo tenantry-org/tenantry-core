@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- The C# scripts, which dotnet run builds as projects of their own: an advisory about a package one of them takes
+       is a warning on a pull request (AdvisoriesNotAsErrors, in the repository's Directory.Build.props) -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);$(AdvisoriesNotAsErrors)</WarningsNotAsErrors>
+  </PropertyGroup>
+
+</Project>
