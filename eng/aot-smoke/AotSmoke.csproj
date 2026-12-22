@@ -18,6 +18,8 @@
     <!-- One warning per problem, not one per assembly -->
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <IsPackable>false</IsPackable>
+    <!-- An advisory is a warning on a pull request (Directory.Build.props) -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);$(AdvisoriesNotAsErrors)</WarningsNotAsErrors>
     <!-- No lock file: the AOT compiler and trimmer packages follow the installed SDK and host platform -->
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
