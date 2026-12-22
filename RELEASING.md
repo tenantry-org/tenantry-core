@@ -301,9 +301,9 @@ The job sends the event as the `tenantry-automation` GitHub App, which `tenantry
 `tenantry-core` and `tenantry-pro` only. No key is stored: the app trusts the job's GitHub OIDC token
 ([workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app)).
 Its policy for this repository names the repository `tenantry-core`, workflow file `.github/workflows/ci.yml`, branch
-`master` and the `push` event alone; it can also require the claim `environment` to be `automation`, which the job's
-token carries. That environment has no required reviewers, accepts only the `master` branch, and holds the app's client
-ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that may act as the app runs nothing it restored or built.
+`master` and the `push` event alone. The job runs in the `automation` environment, which has no required reviewers,
+accepts only the `master` branch, and holds the app's client ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that
+may act as the app runs nothing it restored or built.
 
 ## After any release
 
