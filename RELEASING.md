@@ -274,9 +274,12 @@ fails with nothing published. Fix the policy, then rerun the failed job within 7
 
 ## Repository settings
 
-The `master` ruleset covers `release/*` too: changes only through pull requests with CI passing, linear history, and no
-force pushes or deletion. Pushing a new `release/X.Y` with its commit, and `master`'s two commits from
-`scripts/cut-release.sh`, rely on the maintainer's bypass of that ruleset. The `release` tag ruleset lets only the
+Two rulesets cover `master` and `release/*`. `master` requires CI's three jobs (`build-and-test / Build & Test`,
+`build-and-test / Checks and Native AOT` and `Build on Windows`) on a branch that is up to date, linear history, and no
+force pushes or deletion. `master review` requires a pull request that a code owner has approved. They are apart so that
+the `tenantry-automation` app, below, can bypass the review, for pull requests only, and never the checks. Pushing a new
+`release/X.Y` with its commit, and `master`'s two commits from `scripts/cut-release.sh`, rely on the maintainer's bypass
+of both. The `release` tag ruleset lets only the
 maintainer create, move or delete `v*` tags, and requires them signed, so tag with `git tag -s` as above; the release
 workflow does not check the signature. SonarCloud analyses `master` and pull requests into it, not `release/*`, as the
 organization's plan serves only the main branch, so another branch's quality gate cannot be read; what a release branch
@@ -297,13 +300,23 @@ published nothing, counts with the next prerelease. Pro's copies are checked aga
 prerelease leaves Pro's CI red until its pin moves, and the `tenantry-core-prerelease` event starts Pro's
 `update-core-pin.yml` with the version just published. If the job fails, rerun it, or leave the pin to Pro's Monday run.
 
-The job sends the event as the `tenantry-automation` GitHub App, which `tenantry-org` owns and which is installed on
+`dependabot-merge.yml` merges Dependabot's minor and patch updates once their checks pass
+([CONTRIBUTING.md](CONTRIBUTING.md#dependency-updates)). Each merge publishes a prerelease, as any push to `master`
+does.
+
+Both act as the `tenantry-automation` GitHub App, which `tenantry-org` owns and which is installed on
 `tenantry-core` and `tenantry-pro` only. No key is stored: the app trusts the job's GitHub OIDC token
 ([workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app)).
-Its policy for this repository names the repository `tenantry-core`, workflow file `.github/workflows/ci.yml`, branch
-`master` and the `push` event alone. The job runs in the `automation` environment, which has no required reviewers,
-accepts only the `master` branch, and holds the app's client ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that
-may act as the app runs nothing it restored or built.
+It has a policy for each workflow, both with the repository `tenantry-core` and the branch `master`:
+
+| Workflow file | Events |
+|---------------|--------|
+| `.github/workflows/ci.yml` | `push` |
+| `.github/workflows/dependabot-merge.yml` | `workflow_run`, `schedule`, `workflow_dispatch` |
+
+The jobs run in the `automation` environment, which has no required reviewers, accepts only the `master` branch, and
+holds the app's client ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that may act as the app runs nothing it
+restored or built, and nothing from a pull request.
 
 ## After any release
 
