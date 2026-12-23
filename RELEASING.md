@@ -135,8 +135,7 @@ run applies from 0.8 on.
    waits for approval in the `release` environment. Once approved, it pushes `Tenantry.Templates`
    ([The templates package](#the-templates-package)), then the six library packages and their symbol packages, to
    NuGet.org, and creates the GitHub release, a prerelease for a tag with a prerelease suffix, marked as the latest
-   only if no higher version is released. For an `X.Y.0`, it then tells the agent skills about it
-   ([After a minor release](#after-a-minor-release)).
+   only if no higher version is released.
 3. NuGet.org validates and indexes the packages in a few minutes; they are available once
    `https://api.nuget.org/v3-flatcontainer/tenantry.core/index.json` lists the version. A version can be unlisted
    afterwards, but never deleted or replaced.
@@ -292,19 +291,19 @@ existing packages, and name the six packages one by one rather than by a glob: `
 `Tenantry.AspNetCore`, `Tenantry.Options`, `Tenantry.Http` and `Tenantry.Caching`. Both workflows log in with the
 NuGet.org user name in the `NUGET_USER` repository secret.
 
-The release's last step tells the agent skills about an `X.Y.0` with the `SKILLS_DISPATCH_TOKEN` repository secret. The
-maintainer creates it: a fine-grained personal access token with `tenantry-org` as its resource owner, access to the
-`tenantry-agent-skills` repository only, and the Contents read and write permission, which sending a
-`repository_dispatch` event needs. Renew it before it expires. Without it, the step skips with a notice, so a
-release never fails on it.
+`ci.yml`'s `tell-pro` job tells Tenantry Pro when a prerelease changes a file that `eng/common/shared-files.txt` lists
+since the prerelease before it, whose commit its nuspec names: a change pushed in a commit whose run failed, which
+published nothing, counts with the next prerelease. Pro's copies are checked against the Core it pins, so such a
+prerelease leaves Pro's CI red until its pin moves, and the `tenantry-core-prerelease` event starts Pro's
+`update-core-pin.yml` with the version just published. If the job fails, rerun it, or leave the pin to Pro's Monday run.
 
-`ci.yml`'s prerelease job tells Tenantry Pro, with the `PRO_DISPATCH_TOKEN` repository secret, when a prerelease
-changes a file that `eng/common/shared-files.txt` lists since the prerelease before it, whose commit its nuspec names:
-a change pushed in a commit whose run failed, which published nothing, counts with the next prerelease. Pro's copies
-are checked against the Core it pins, so such a prerelease leaves Pro's CI red until its pin moves, and the
-`tenantry-core-prerelease` event starts Pro's `update-core-pin.yml` with the version just published. The token is made
-like the skills' one, with access to the `tenantry-pro` repository only. Without it, the step skips with a notice, and
-Pro's Monday run moves the pin.
+The job sends the event as the `tenantry-automation` GitHub App, which `tenantry-org` owns and which is installed on
+`tenantry-core` and `tenantry-pro` only. No key is stored: the app trusts the job's GitHub OIDC token
+([workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app)).
+Its policy for this repository names the repository `tenantry-core`, workflow file `.github/workflows/ci.yml`, branch
+`master` and the `push` event alone. The job runs in the `automation` environment, which has no required reviewers,
+accepts only the `master` branch, and holds the app's client ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that
+may act as the app runs nothing it restored or built.
 
 ## After any release
 
@@ -322,9 +321,8 @@ Pro's Monday run moves the pin.
 - Tenantry.Pro depends on Tenantry up to the next minor in 0.x (`[0.y.0, 0.(y+1).0)`), so each minor release of
   Tenantry is followed by a Tenantry.Pro release built against it, from its own release checklist.
 - Move the agent skills (`tenantry-org/tenantry-agent-skills`) to the release. Once NuGet.org lists the new
-  `Tenantry.Core`, the release workflow sends that repository a `tenantry-release` event, with
-  `{"package": "core", "version": "X.Y.0"}`, and its `update-version` workflow opens a pull request that moves the
-  skills to the release, Tenantry.Pro's pins included; its Monday run does the same if the event does not arrive.
+  `Tenantry.Core`, that repository's `update-version` workflow opens a pull request that moves the skills to the
+  release, Tenantry.Pro's pins included. It looks once a day; run it by hand to have the pull request sooner.
   Leave that pull request open until Tenantry.Pro's `X.Y.0` is released. Pro's release checklist (step 10) adds Pro's
   removed names to that pull request and merges it. When the skills for the new minor were prepared on a branch of
   that repository named `tenantry-X.Y` (as `tenantry-0.8` was for 0.8.0), fast-forward the skills' `master` to that
