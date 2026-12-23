@@ -96,11 +96,11 @@ ReSharper's command-line tools); the scripts that need them restore them too.
 When you remove or rename a public type, member, namespace or package, add the old name to
 `eng/common/removed-names.txt`, with what replaces it, so the docs cannot keep it.
 
-The release job, and on `master` the prerelease job, publish the packages CI built and checked, not a rebuild. CI also
-restores and builds on Windows (`ci.yml`). Every Monday, `dependency-lanes.yml` runs the tests with every dependency
-at the newest version its range allows (`bash scripts/test-latest-dependencies.sh`), and the integration tests against
-the newest database server releases.
-A failure there opens an issue, or comments on the one still open.
+The release job, and on `master` the prerelease job when the packages changed, publish the packages CI built and
+checked, not a rebuild. CI also restores and builds on Windows (`ci.yml`). Every Monday, `dependency-lanes.yml` runs the
+tests with every dependency at the newest version its range allows (`bash scripts/test-latest-dependencies.sh`), and the
+integration tests against the newest database server releases. A failure there opens an issue, or comments on the one
+still open.
 
 ## Dependency updates
 
@@ -132,5 +132,5 @@ Signed commits are welcome if you have signing set up
 ## Releases (maintainers)
 
 Every release is a `vX.Y.Z` tag on the head of its own `release/X.Y` branch, published by the release workflow after
-the maintainer approves it, and each push to `master` publishes a prerelease. [RELEASING.md](RELEASING.md) has the
-steps, how to verify a package, and how to rehearse a release.
+the maintainer approves it, and a push to `master` that changes the packages publishes a prerelease.
+[RELEASING.md](RELEASING.md) has the steps, how to verify a package, and how to rehearse a release.
