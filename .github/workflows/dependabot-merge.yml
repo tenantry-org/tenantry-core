@@ -2,7 +2,8 @@ name: Dependabot merge
 
 # Merges Dependabot's pull requests that need nobody: minor and patch updates whose checks pass. Everything else waits,
 # listed in one issue: a major update, an action no pull request runs, a check that failed or got stuck, a failed run of
-# Dependabot itself. scripts/dependabot-updates.cs decides, and says at its top what may be merged.
+# Dependabot itself, or of CI on master after a merge by the app, which GitHub tells nobody about.
+# scripts/dependabot-updates.cs decides, and says at its top what may be merged.
 #
 # One step at a time. master requires a branch to be up to date, so each merge leaves the other pull requests to be
 # brought up to date and checked again. Each merge or update starts CI, whose end starts this again, until nothing is
@@ -69,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RETRY: ${{ github.event_name != 'workflow_run' && '--retry' || '' }}
         run: |
-          dotnet run scripts/dependabot-updates.cs -- ${RETRY:+"$RETRY"} \
+          dotnet run scripts/dependabot-updates.cs -- ${RETRY:+"$RETRY"} --watch ci.yml \
             "build-and-test / Build & Test" "build-and-test / Checks and Native AOT" "Build on Windows"
 
   act:

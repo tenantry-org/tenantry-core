@@ -1,7 +1,7 @@
 // Says what .github/workflows/dependabot-merge.yml should do next about Dependabot's pull requests. It changes nothing.
 // Usage:
 //
-//   dotnet run scripts/dependabot-updates.cs -- [--retry] "<check>" ["<check>" ...]
+//   dotnet run scripts/dependabot-updates.cs -- [--retry] [--watch <workflow file> ...] "<check>" ["<check>" ...]
 //   dotnet run scripts/dependabot-updates.cs -- --explain <base> <head>
 //
 // The first reads the open pull requests with gh (GH_TOKEN, GITHUB_REPOSITORY) and their commits with git, from the
@@ -16,6 +16,9 @@
 //
 // With --retry, a pull request whose checks failed is brought up to date when it is behind master, which may have the
 // fix. The workflow passes it on its schedule only, so a push to master does not rerun every failed pull request.
+//
+// With --watch, a workflow whose newest run on master failed needs a person too, when a bot started it, as a merge by
+// the app does: GitHub tells whoever started a run that it failed, and a bot reads no mail.
 //
 // The second says whether the difference between two commits is one the workflow may merge, and why not.
 //
@@ -47,10 +50,13 @@ if (args is ["--explain", var from, var to])
 }
 
 var retry = args.Contains("--retry");
-var required = args.Where(arg => arg != "--retry").ToList();
+var watched = args.Zip(args.Skip(1)).Where(pair => pair.First == "--watch").Select(pair => pair.Second).ToList();
+var required = args.Where((arg, i) => arg is not ("--retry" or "--watch") && (i == 0 || args[i - 1] != "--watch"))
+    .ToList();
 if (required.Count == 0 || required.Any(name => name.StartsWith("--", StringComparison.Ordinal)))
 {
-    Console.Error.WriteLine("Usage: dotnet run scripts/dependabot-updates.cs -- [--retry] \"<check>\" [\"<check>\" ...]");
+    Console.Error.WriteLine(
+        "Usage: dotnet run scripts/dependabot-updates.cs -- [--retry] [--watch <workflow file> ...] \"<check>\" ...");
     return 2;
 }
 
@@ -145,12 +151,34 @@ foreach (var pull in Api($"repos/{repository}/pulls?state=open&base=master&sort=
 }
 
 findings.AddRange(FailedDependabotRuns());
+var running = false;
+foreach (var workflow in watched)
+{
+    var newest = Api($"repos/{repository}/actions/workflows/{workflow}/runs?branch=master&per_page=1")
+        .GetProperty("workflow_runs").EnumerateArray().FirstOrDefault();
+    if (newest.ValueKind == JsonValueKind.Undefined)
+    {
+        continue;
+    }
+
+    var name = newest.GetProperty("name").GetString();
+    if (newest.GetProperty("status").GetString() != "completed")
+    {
+        running = true;
+        Console.WriteLine($"{name} is still running on master");
+    }
+    else if (newest.GetProperty("conclusion").GetString() is not ("success" or "cancelled" or "skipped")
+        && newest.GetProperty("actor").GetProperty("type").GetString() == "Bot")
+    {
+        findings.Add($"- {name} failed on master: {newest.GetProperty("html_url").GetString()}");
+    }
+}
 
 // Only one branch is brought up to date at a time, and none while another's checks run, as a merge would undo it
 var (action, chosen) = ready.Count > 0 ? ("merge", ready[0])
     : behind.Count > 0 && waiting.Count == 0 ? ("update", behind[0])
     : ("none", null);
-var settled = action == "none" && waiting.Count == 0;
+var settled = action == "none" && waiting.Count == 0 && !running;
 
 Console.WriteLine(chosen is null ? "Next: nothing" : $"Next: {action} #{chosen.Number} at {chosen.Sha}");
 Console.WriteLine(findings.Count == 0 ? "Nothing needs a person." : "Needs a person:\n" + string.Join('\n', findings));
