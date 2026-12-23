@@ -29,6 +29,7 @@ scripts/check-package-consumer.sh
 scripts/check-package-ranges.cs
 scripts/check-removed-names.cs
 scripts/check-unpublished.sh
+scripts/dependabot-updates.cs
 scripts/doc-snippets.cs
 scripts/newest-release.sh
 scripts/release-notes.sh

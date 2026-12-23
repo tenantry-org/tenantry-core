@@ -102,6 +102,17 @@ at the newest version its range allows (`bash scripts/test-latest-dependencies.s
 the newest database server releases.
 A failure there opens an issue, or comments on the one still open.
 
+## Dependency updates
+
+Dependabot opens its pull requests weekly, a week after each release. `dependabot-merge.yml` brings them up to date with
+`master` and merges them, one at a time, when all they change is minor and patch versions and every check passes: of
+packages and .NET tools, of the database images, and of the actions `build-test.yml` uses.
+
+What needs a maintainer is listed in one issue, "Dependency updates need you", which closes by itself when nothing is
+left: a major update, an action no pull request runs (those that publish), a check that failed or did not finish, a
+conflict Dependabot did not resolve, or a failed run of Dependabot. To see why a branch would wait, run
+`dotnet run scripts/dependabot-updates.cs -- --explain origin/master <branch>`.
+
 ## Pull request flow
 
 1. Fork the repo and create a topic branch.

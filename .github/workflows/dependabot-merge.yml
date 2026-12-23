@@ -1,0 +1,175 @@
+name: Dependabot merge
+
+# Merges Dependabot's pull requests that need nobody: minor and patch updates whose checks pass. Everything else waits,
+# listed in one issue: a major update, an action no pull request runs, a check that failed or got stuck, a failed run of
+# Dependabot itself. scripts/dependabot-updates.cs decides, and says at its top what may be merged.
+#
+# One step at a time. master requires a branch to be up to date, so each merge leaves the other pull requests to be
+# brought up to date and checked again. Each merge or update starts CI, whose end starts this again, until nothing is
+# left. The schedule picks up what no run of CI announces: a stuck check, a failed Dependabot run.
+#
+# It merges as the tenantry-automation GitHub App, which may skip master's review but not its checks (RELEASING.md,
+# Repository settings). The job that acts as the app runs nothing from a pull request or a build. This runs from
+# master, never on a pull request, since a run Dependabot starts there gets a read-only token.
+
+on:
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+    branches: [ master, 'dependabot/**' ]
+  schedule:
+    - cron: "41 */6 * * *"   # Every 6 hours, at 41 minutes past
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One at a time, so that two runs never act on different views of the pull requests. The newest waiting run is enough.
+  group: dependabot-merge
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide what is next
+    # Only from master, whose script this runs, and which alone may use the automation environment
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read   # Dependabot's own runs
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      number: ${{ steps.decide.outputs.number }}
+      sha: ${{ steps.decide.outputs.sha }}
+      base: ${{ steps.decide.outputs.base }}
+      settled: ${{ steps.decide.outputs.settled }}
+      findings: ${{ steps.decide.outputs.findings }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0   # to compare each branch with master
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json   # the SDK global.json names
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY: ${{ github.event_name != 'workflow_run' && '--retry' || '' }}
+        run: |
+          dotnet run scripts/dependabot-updates.cs -- ${RETRY:+"$RETRY"} \
+            "build-and-test / Build & Test" "build-and-test / Checks and Native AOT" "Build on Windows"
+
+  act:
+    name: Merge or update the pull request
+    needs: decide
+    if: needs.decide.outputs.action == 'merge' || needs.decide.outputs.action == 'update'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: automation   # no reviewers; only master
+    permissions:
+      id-token: write   # a GitHub OIDC token, to act as the app
+
+    steps:
+      - name: Act as the tenantry-automation app
+        # Not the workflow's own token: what that pushes starts no CI. The token is revoked when the job ends.
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write   # an update of an action changes workflow files
+
+      - name: Merge or update
+        # Only the commit that was looked at: GitHub refuses when the branch has moved since
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ACTION: ${{ needs.decide.outputs.action }}
+          NUMBER: ${{ needs.decide.outputs.number }}
+          SHA: ${{ needs.decide.outputs.sha }}
+          BASE: ${{ needs.decide.outputs.base }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          if [ "$ACTION" = "merge" ]; then
+            request=(--method PUT "$repo/pulls/$NUMBER/merge" -f "sha=$SHA" -f merge_method=squash)
+          else
+            request=(--method PUT "$repo/pulls/$NUMBER/update-branch" -f "expected_head_sha=$SHA")
+          fi
+          if gh api "${request[@]}" --jq .message; then
+            echo "::notice::#$NUMBER: $ACTION done"
+            exit 0
+          fi
+          # Refused. If the pull request or master has moved since, the CI run of that change starts this again.
+          pull="$(gh api "$repo/pulls/$NUMBER" --jq '.state + " " + .head.sha')"
+          master="$(gh api "$repo/git/ref/heads/master" --jq .object.sha)"
+          if [ "$pull" != "open $SHA" ] || [ "$master" != "$BASE" ]; then
+            echo "::notice::#$NUMBER or master has changed since it was looked at, so this is left to the next run"
+            exit 0
+          fi
+          echo "::error::GitHub refused to $ACTION #$NUMBER (above)"
+          exit 1
+
+  report:
+    name: Open, update or close the issue
+    needs: [ decide, act ]
+    # While a check runs or a step was just taken, the list is not final, and closing the issue would be too early
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' &&
+      (needs.decide.result == 'failure' || needs.act.result == 'failure' || needs.decide.outputs.settled == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DECIDED: ${{ needs.decide.result }}
+          ACTED: ${{ needs.act.result }}
+          ACTION: ${{ needs.decide.outputs.action }}
+          NUMBER: ${{ needs.decide.outputs.number }}
+          FINDINGS: ${{ needs.decide.outputs.findings }}
+        run: |
+          title="Dependency updates need you"
+          if [ "$DECIDED" = "failure" ]; then
+            FINDINGS="- The Dependabot merge workflow could not read the pull requests: see the log of the run."
+          elif [ "$ACTED" = "failure" ]; then
+            FINDINGS="- The Dependabot merge workflow could not $ACTION #$NUMBER: see the log of the run."$'\n'"$FINDINGS"
+          fi
+          number="$(gh issue list --repo "$REPOSITORY" --state open --author "app/github-actions" --limit 200 \
+            --json number,title | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')"
+          if ! grep -q '^- ' <<<"$FINDINGS"; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$REPOSITORY" --comment "Nothing is left to do: $RUN_URL"
+            fi
+            exit 0
+          fi
+          body="$(printf '%s\n\n%s\n\n%s\n' \
+            "The other updates are merged by themselves once their checks pass. These are not:" \
+            "$FINDINGS" \
+            "From $RUN_URL. This issue closes by itself when none is left.")"
+          if [ -z "$number" ]; then
+            gh issue create --repo "$REPOSITORY" --title "$title" --body "$body"
+            exit 0
+          fi
+          # An edit notifies nobody, so a comment too, but only for something that was not listed before
+          before="$(gh issue view "$number" --repo "$REPOSITORY" --json body --jq .body | tr -d '\r' | grep '^- ' || true)"
+          gh issue edit "$number" --repo "$REPOSITORY" --body "$body"
+          new="$(grep '^- ' <<<"$body" | grep -vFx -f <(echo "${before:-none}") || true)"
+          if [ -n "$new" ]; then
+            gh issue comment "$number" --repo "$REPOSITORY" --body "New: "$'\n\n'"$new"
+          fi
