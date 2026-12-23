@@ -72,9 +72,25 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      actions:
+      # The actions build-test.yml uses, which run on the pull request itself, so dependabot-merge.yml can merge them.
+      # The rest run only when something is published or a schedule comes, so they wait for a person, on their own. Each
+      # major update gets its own pull request. An action missing here waits too.
+      actions-checked:
+        patterns:
+          - "actions/checkout"
+          - "actions/setup-dotnet"
+          - "actions/setup-java"
+          - "actions/upload-artifact"
+          - "raven-actions/actionlint"
+        update-types:
+          - "minor"
+          - "patch"
+      actions-other:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   # The database images the integration tests pin (tests/Tenantry.IntegrationTests/Providers/compose.yml, which
   # ContainerImages.cs reads). A new major (SQL Server 2025, PostgreSQL 17, MySQL 9) changes the tested versions in
