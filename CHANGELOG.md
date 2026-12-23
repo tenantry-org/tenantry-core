@@ -51,8 +51,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An application built from the `SecureApi` sample needs tokens with `tenant_id` claims, where the sample read `tenant`
   claims.
 
+### Security
+
+- The access validators now check the user an endpoint runs as. With `app.UseTenantry()` before
+  `app.UseAuthorization()`, they checked the default scheme's user, and an endpoint whose policy names another scheme
+  (`[Authorize(AuthenticationSchemes = "Bearer")]`) then ran as a user they had never seen. A user of one tenant could
+  so act in another with only their own token. `UseTenantry()` now authenticates with the schemes the endpoint names
+  before it validates, and validates again, just before the endpoint runs, if the user has changed, inside an MVC
+  `AuthorizeFilter` too ([Endpoints that name an authentication scheme](docs/aspnetcore-integration.md#endpoints-that-name-an-authentication-scheme)).
+- The per-tenant sign-in guides now protect each tenant's cookies and sign-ins with keys of its own, and replace a
+  `tenant_id` claim that the identity provider sent. As they stood, a tenant that ran its own provider could sign its
+  users in to any other tenant. If you followed them, make both changes
+  ([Cookies](docs/authentication-per-tenant.md#cookies)).
+- The ASP.NET Core Identity guide's last registration includes the access validator, which it left out
+  ([Sign-in cookies](docs/aspnetcore-identity.md#sign-in-cookies)).
+
 ### Added
 
+- `ClaimsPrincipal.SetTenantClaim(tenantId)` records the tenant a user signed in to, and removes every tenant claim the
+  identity provider sent ([Cookies](docs/authentication-per-tenant.md#cookies)).
 - net11.0 builds of every library package, so the packages now target net10.0 and net11.0. The net11.0 build of
   `Tenantry.EfCore` takes EF Core 11.0.0 or a later 11.x, and is tested on SQLite, SQL Server and PostgreSQL. MySQL is
   not tested on .NET 11: Pomelo's provider has no EF Core 11 release, and Oracle's only a preview. On net11.0,

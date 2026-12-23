@@ -82,6 +82,9 @@ This passes when any `tenant_id` claim on `HttpContext.User` matches the resolve
 - repeated claims, each holding one id (`tenant_id: acme`, `tenant_id: globex`), and
 - one claim holding a JSON array (`tenant_id: ["acme","globex"]`, or numbers `[1,2]` for numeric keys).
 
+Trust the claim only from an issuer you control. If tenants sign in through identity providers of their own, set it
+yourself with `SetTenantClaim` ([Cookies](authentication-per-tenant.md#cookies)).
+
 The claims hold tenant ids, not other identifiers such as slugs
 ([`ValidateTenantAccessByClaim`](api/microsoft-extensions-dependencyinjection-tenantryaspnetcoretenantbuilderextensions.md)).
 `UseTenantry()` must run [after `UseAuthentication()`](aspnetcore-integration.md#pipeline-ordering).

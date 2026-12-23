@@ -25,6 +25,12 @@ the pieces fit together; this reference is for the details of each type and memb
 | [`TenantryAspNetCoreTenantBuilderExtensions`](microsoft-extensions-dependencyinjection-tenantryaspnetcoretenantbuilderextensions.md) | class | Tenantry's ASP.NET Core features on [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): how a request is resolved to a tenant, whether endpoints need one, and who may use it. `app.UseTenantry()` applies them to requests. |
 | [`TenantryServerSideBlazorBuilderExtensions`](microsoft-extensions-dependencyinjection-tenantryserversideblazorbuilderextensions.md) | class | Tenantry's check of each Blazor Server circuit's activity. |
 
+### `Tenantry`
+
+| Type | Kind | Summary |
+|------|------|---------|
+| [`TenantClaimsPrincipalExtensions`](tenantry-tenantclaimsprincipalextensions.md) | class | Records the tenant a user signed in to in the user's claims. |
+
 ### `Tenantry.AspNetCore`
 
 | Type | Kind | Summary |

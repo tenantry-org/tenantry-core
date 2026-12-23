@@ -34,6 +34,11 @@ namespace Tenantry.AspNetCore.Internal;
 /// tenants exist. With <c>app.UseTenantResolution()</c>, a signed-in request whose tenant was current during
 /// authentication, and that an access validator refuses, is rejected on every endpoint.
 /// </para>
+/// <para>
+/// The validators check the user the endpoint runs as: one whose authorization policy names authentication schemes is
+/// authenticated with them first (<see cref="EndpointUserAuthentication"/>), and a user signed in later is checked again
+/// before the endpoint runs (<see cref="TenantUserCheck"/>).
+/// </para>
 /// </remarks>
 internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<TKey>, IParsable<TKey>
 {
@@ -44,6 +49,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
     private readonly ILogger _logger;
     private readonly TenantRequestResolution<TKey> _resolution;
     private readonly TenantRequestMetricsOptions<TKey> _requestMetrics;
+    private readonly EndpointUserAuthentication _endpointUser = new();
     private int _warnedBeforeRouting;
     private int _warnedBeforeAuthentication;
 
@@ -81,6 +87,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         }
 
         context.Features.Set(TenantResolutionFeature.Instance);
+        context.Features.Set<TenantUserCheck>(null);
 
         // Captured first: the resolution's own activity is the current one while it runs.
         var requestActivity = Activity.Current;
@@ -88,7 +95,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         var early = context.Features.Get<EarlyTenantResolution<TKey>>();
         var resolution = early is not null
             ? await CompleteAsync(context, early).ConfigureAwait(false)
-            : await _resolution.ResolveAsync(context, beforeAuthentication: false).ConfigureAwait(false);
+            : await ResolveForEndpointUserAsync(context).ConfigureAwait(false);
 
         // A user signed in while app.UseTenantResolution() made a tenant current that the validators now refuse was
         // authenticated as that tenant: events and claims transformations may have given it the tenant's claims.
@@ -96,7 +103,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         // that is not signed in and has no claims has nothing to carry over, and is treated as before.
         if (early is { Resolution.Result: ResolutionResult.Resolved } &&
             resolution.Result == ResolutionResult.AccessDenied &&
-            IsSignedInOrHasClaims(context.User))
+            TenantUserCheck.IsSignedInOrHasClaims(context.User))
         {
             early.RefusedSignedIn = true;
         }
@@ -170,6 +177,17 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             await onResolved(new TenantResolvedContext<TKey>(context, tenant)).ConfigureAwait(false);
         }
 
+        // Without validators, any user may use the tenant.
+        if (_resolution.HasValidators)
+        {
+            context.Features.Set<TenantUserCheck>(new UserCheck(this, context.User, tenant, resolution));
+
+            if (context.GetEndpoint() is { } endpoint && TenantUserCheck.Guard(endpoint) is { } guarded)
+            {
+                context.SetEndpoint(guarded);
+            }
+        }
+
         await NextAsync(context, endpointWasNull, resolution).ConfigureAwait(false);
     }
 
@@ -219,8 +237,11 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         }
     }
 
-    private static bool IsSignedInOrHasClaims(ClaimsPrincipal user) =>
-        user.Identities.Any(identity => identity.IsAuthenticated) || user.Claims.Any();
+    private async ValueTask<TenantResolution<TKey>> ResolveForEndpointUserAsync(HttpContext context)
+    {
+        await _endpointUser.AuthenticateAsync(context).ConfigureAwait(false);
+        return await _resolution.ResolveAsync(context, beforeAuthentication: false).ConfigureAwait(false);
+    }
 
     // Before authentication, app.UseTenantResolution() found what it could: the access validators, and the claim
     // resolvers when nothing else named a tenant, run now that the user is known.
@@ -231,17 +252,54 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
 
         if (resolution.Result == ResolutionResult.Missing)
         {
-            return await _resolution.ResolveAsync(context, beforeAuthentication: false).ConfigureAwait(false);
+            return await ResolveForEndpointUserAsync(context).ConfigureAwait(false);
         }
 
         // An inactive tenant is checked too, so a caller the validators refuse is denied access whatever its state.
-        if (resolution is { Result: ResolutionResult.Resolved or ResolutionResult.Inactive, Tenant: { } tenant } &&
-            !await _resolution.ValidateAsync(context, tenant).ConfigureAwait(false))
+        if (resolution is not { Result: ResolutionResult.Resolved or ResolutionResult.Inactive, Tenant: { } tenant })
         {
-            return resolution with { Result = ResolutionResult.AccessDenied };
+            return resolution;
         }
 
-        return resolution;
+        // The user the default scheme signed in while the tenant was current is checked even when the endpoint's own
+        // scheme then replaces it: its cookie may have been renewed as the tenant's.
+        var defaultUser = context.User;
+        var allowed = TenantUserCheck.IsSignedInOrHasClaims(defaultUser)
+            ? await _resolution.ValidateAsync(context, tenant).ConfigureAwait(false)
+            : (bool?)null;
+
+        if (allowed is not false)
+        {
+            await _endpointUser.AuthenticateAsync(context).ConfigureAwait(false);
+
+            if (allowed is null || !TenantUserCheck.IsSameUser(defaultUser, context.User))
+            {
+                allowed = await _resolution.ValidateAsync(context, tenant).ConfigureAwait(false);
+            }
+        }
+
+        return allowed is true ? resolution : resolution with { Result = ResolutionResult.AccessDenied };
+    }
+
+    // Refuses a request whose user changed, after the tenant was current, to one the access validators do not allow. The
+    // endpoint, and what authorized the request, were chosen for the tenant, so it does not run without it instead.
+    private async ValueTask RefuseChangedUserAsync(
+        HttpContext context,
+        ITenantDescriptor<TKey> tenant,
+        TenantResolution<TKey> resolution)
+    {
+        using var noTenant = _tenantContext.MakeNoTenantCurrent();
+        _metrics.Record(ResolutionResult.AccessDenied, rejected: true);
+        LogRefused(context, ResolutionResult.AccessDenied, tenant);
+
+        if (context.Features.Get<EarlyTenantResolution<TKey>>() is { } early &&
+            TenantUserCheck.IsSignedInOrHasClaims(context.User))
+        {
+            early.RefusedSignedIn = true;
+            await SignOutLocalSchemesAsync(context).ConfigureAwait(false);
+        }
+
+        await RejectAsync(context, resolution with { Result = ResolutionResult.AccessDenied }).ConfigureAwait(false);
     }
 
     // Runs the rest of the pipeline, then looks for what the request needed and only had later: an endpoint routing
@@ -249,18 +307,23 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
     // IAuthenticationFeature on every request it runs for, so a user signed in later by other code, such as
     // authorization with a scheme that is not the default, is not mistaken for it). Each is logged once.
     // Before routing, a request without a tenant still fails closed: an endpoint routing chooses that requires one is
-    // replaced by one that rejects the request.
+    // replaced by one that rejects the request. One with a tenant has its endpoint check the user before it runs.
     private async Task NextAsync(HttpContext context, bool endpointWasNull, TenantResolution<TKey> resolution)
     {
         ReplacingEndpointFeature? routed = null;
         IEndpointFeature? previous = null;
 
-        if (endpointWasNull && resolution.Result != ResolutionResult.Resolved)
+        var resolved = resolution.Result == ResolutionResult.Resolved;
+
+        if (endpointWasNull && (!resolved || _resolution.HasValidators))
         {
             previous = context.Features.Get<IEndpointFeature>();
-            routed = new ReplacingEndpointFeature(previous, chosen => IsTenantRequired(chosen)
-                ? RejectingEndpoint(chosen, resolution)
-                : null);
+            routed = new ReplacingEndpointFeature(previous, chosen => (resolved, IsTenantRequired(chosen)) switch
+            {
+                (true, _) => TenantUserCheck.Guard(chosen),
+                (false, true) => RejectingEndpoint(chosen, resolution),
+                _ => null,
+            });
             context.Features.Set<IEndpointFeature>(routed);
         }
 
@@ -279,7 +342,10 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
                     context.SetEndpoint(routed.Endpoint);
                 }
 
-                _metrics.Record(resolution.Result, routed.Replaced);
+                if (!resolved)
+                {
+                    _metrics.Record(resolution.Result, routed.Replaced);
+                }
             }
         }
 
@@ -350,6 +416,33 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
     private Endpoint RejectingEndpoint(Endpoint endpoint, TenantResolution<TKey> resolution)
     {
         return ReplacingEndpointFeature.WithDelegate(endpoint, context => RejectAsync(context, resolution));
+    }
+
+    // The user the validators allowed, and the tenant they allowed it for.
+    private sealed class UserCheck(
+        TenantResolutionMiddleware<TKey> middleware,
+        ClaimsPrincipal user,
+        ITenantDescriptor<TKey> tenant,
+        TenantResolution<TKey> resolution) : TenantUserCheck
+    {
+        private ClaimsPrincipal _allowed = user;
+
+        public override async ValueTask<bool> MayContinueAsync(HttpContext context)
+        {
+            if (IsSameUser(_allowed, context.User))
+            {
+                return true;
+            }
+
+            if (await middleware._resolution.ValidateAsync(context, tenant).ConfigureAwait(false))
+            {
+                _allowed = context.User;
+                return true;
+            }
+
+            await middleware.RefuseChangedUserAsync(context, tenant, resolution).ConfigureAwait(false);
+            return false;
+        }
     }
 
     private static bool HasTenantMetadata(Endpoint endpoint) =>

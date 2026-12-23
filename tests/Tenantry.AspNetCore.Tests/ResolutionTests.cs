@@ -525,7 +525,8 @@ public sealed class ResolutionTests
         await using var _ = app;
         using var client = app.GetTestClient();
 
-        (await client.GetStringAsync("/other-scheme", TestContext.Current.CancellationToken)).Should().Be("(none)");
+        // app.UseTenantry() signs the caller in with the endpoint's scheme first, as authorization will.
+        (await client.GetStringAsync("/other-scheme", TestContext.Current.CancellationToken)).Should().Be("acme");
         (await client.GetStringAsync("/sign-in", TestContext.Current.CancellationToken)).Should().Be("signed in");
 
         logs.For(1008).Should().BeEmpty();

@@ -241,5 +241,16 @@ renders anything.
   not there to resolve from. The middleware logs this once ([event 1007](diagnostics.md#logs)).
 - If the authentication middleware runs after it, `ResolveFromClaim` sees no user. The middleware logs this once
   (event 1008).
-- A user signed in by other code after the middleware, such as authorization with a scheme that is not the default, is
-  not seen by `ResolveFromClaim` either. Nothing warns of it: make that scheme the default.
+
+### Endpoints that name an authentication scheme
+
+An endpoint can name a scheme that is not the default, with `[Authorize(AuthenticationSchemes = "Bearer")]` or a policy.
+`UseTenantry()` then authenticates the request with that scheme first, so `ResolveFromClaim` and the access validators
+see the user the endpoint runs as.
+
+If anything later signs in another user, such as an MVC `AuthorizeFilter` or middleware of your own, the validators run
+again just before the endpoint does, and a user they refuse gets the access-denied response. `ResolveFromClaim` does not
+run again. A user your own endpoint code signs in is not checked.
+
+`UseTenantry()` asks your `IAuthorizationPolicyProvider` for the endpoint's policy before it resolves the tenant, so a
+provider of your own must not need the tenant to name the schemes.

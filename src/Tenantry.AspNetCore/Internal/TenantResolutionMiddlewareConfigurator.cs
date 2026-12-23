@@ -2,9 +2,11 @@ using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Tenantry.AspNetCore.Internal;
 
@@ -33,6 +35,7 @@ internal sealed class TenantResolutionMiddlewareConfigurator<TKey> : ITenantReso
         services.TryAddSingleton<TenantryPipeline>();
         services.TryAddSingleton(sp => new TenantRequestResolution<TKey>(sp.GetRequiredService<ITenantLookup<TKey>>(), sp));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IStartupFilter, TenantryPipelineCheck>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MvcOptions>, TenantUserCheckMvcOptions>());
     }
 
     // Whether app.UseAuthorization() was in the pipeline when app.UseTenantResolution() was added.

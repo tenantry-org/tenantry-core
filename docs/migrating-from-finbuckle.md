@@ -314,9 +314,10 @@ the migration makes `TenantId` nullable, your project does not use nullable refe
 [step 4](#4-register-tenantry-and-its-middleware). A tenant's own challenge scheme becomes a policy scheme that forwards
 to it ([A scheme per tenant](authentication-per-tenant.md#a-scheme-per-tenant)).
 
-Finbuckle also refused a cookie signed in under another tenant. To keep that check, add the tenant id as a claim when
-the user signs in, and validate it with `ValidateTenantAccessByClaim`
-([Cookies](authentication-per-tenant.md#cookies)). A request for another tenant then gets `403` on every endpoint
+Finbuckle also refused a cookie signed in under another tenant. To keep that check, protect each tenant's cookies with
+keys of its own, set the tenant id as a claim when the user signs in with `SetTenantClaim`, which removes any tenant the
+identity provider named, and validate it with `ValidateTenantAccessByClaim`
+([Cookies](authentication-per-tenant.md#cookies)). With shared keys, a request for another tenant then gets `403` on every endpoint
 there, where Finbuckle treated the user as signed out. To keep the user anonymous on the other tenant, as under
 Finbuckle, give each tenant its own cookie name. Sessions signed in before the change lack the claim, so their users
 must sign in again.

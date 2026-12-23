@@ -208,8 +208,10 @@ synchronous call cannot ([Database per tenant](efcore-integration.md#database-pe
 - `UseTenantry()` runs before `UseAuthentication()`, so `HttpContext.User` is empty
   ([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)). For `ResolveFromClaim`, the middleware logs this
   once ([event 1008](diagnostics.md#logs)).
-- The endpoint uses a non-default scheme (`[Authorize(AuthenticationSchemes = …)]`), whose user is signed in by
-  authorization, after `UseTenantry()`. Make that scheme the default.
+- An MVC `AuthorizeFilter` names a scheme that is not the default, so its user is signed in after `UseTenantry()`. Name
+  the scheme on the endpoint instead, with `[Authorize(AuthenticationSchemes = …)]` or `RequireAuthorization`.
+- `UseTenantry()` runs before `UseRouting()`, so the scheme the endpoint names is not known yet. Call `UseRouting()`
+  first.
 - The claim type does not match (`ResolveFromClaim("tenant_id")` vs. the actual claim name).
 - The claim value names no tenant. `ValidateTenantAccessByClaim` compares tenant ids. A resolved claim is looked up like
   any identifier, so a non-GUID string for a `Guid` key names no tenant.
