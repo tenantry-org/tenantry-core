@@ -78,6 +78,9 @@ jobs:
     permissions:
       contents: read
       id-token: write   # GitHub OIDC tokens, for NuGet.org's trusted publishing
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
     concurrency:
       # One publish at a time, never cancelled. Each commit has its own version, so every waiting run publishes in
       # turn: queue: max keeps up to 100 waiting instead of only the newest.
@@ -142,7 +145,7 @@ jobs:
               exit 1
             fi
           fi
-          # The prerelease before this one, from which the last step looks for a changed shared file
+          # The prerelease before this one, from which the tell-pro job looks for a changed shared file
           previous="$(jq -r --arg prefix "$prefix" --argjson height "$height" '[.versions[]
             | select(startswith($prefix)) | ltrimstr($prefix) | select(test("^[0-9]+$")) | tonumber
             | select(. < $height)] | max // empty' <<<"$published")"
@@ -209,21 +212,38 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push ./artifacts/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
 
-      - name: Tell Tenantry Pro when a shared file changed
-        # Tenantry Pro copies the files eng/common/shared-files.txt lists, and its CI checks the copies against the
-        # Core it pins, so a prerelease that changes one leaves Pro red until its pin moves to it. The
-        # tenantry-core-prerelease event starts Pro's update-core-pin.yml with the version. The comparison runs from
-        # the commit of the prerelease before this one, which its nuspec names, not from the push's previous commit: a
-        # push whose run failed published nothing, so its changes reach Pro with this prerelease. A prerelease that
-        # changes no shared file sends nothing, and Pro's Monday run moves the pin. A missing PRO_DISPATCH_TOKEN
-        # (RELEASING.md, Repository settings) or a refused event is reported without failing the run. No earlier
-        # prerelease in the minor, a commit that cannot be read, a comparison GitHub cannot make, or one of 300 files
-        # or more (GitHub lists no more) counts as a change.
+  # Tenantry Pro copies the files eng/common/shared-files.txt lists, and its CI checks the copies against the Core it
+  # pins, so a prerelease that changes one leaves Pro red until its pin moves to it. The tenantry-core-prerelease event
+  # starts Pro's update-core-pin.yml with the version. It is sent as the tenantry-automation GitHub App, which trusts
+  # this workflow's pushes to master in the automation environment, so no token or key is stored (RELEASING.md,
+  # Repository settings). A job of its own, so nothing that publishes can act as the app, nor the reverse.
+  tell-pro:
+    name: Tell Tenantry Pro when a shared file changed
+    runs-on: ubuntu-latest
+    needs: prerelease   # skipped with it, so only for a push to master whose prerelease is published
+    timeout-minutes: 10
+    environment: automation   # no reviewers; only master
+    permissions:
+      contents: read
+      id-token: write   # a GitHub OIDC token, to act as the app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # only the list of shared files is needed
+
+      - name: Look for a changed shared file
+        # From the commit of the prerelease before this one, which its nuspec names, not from the push's previous commit:
+        # a push whose run failed published nothing, so its changes reach Pro with this prerelease. A prerelease that
+        # changes no shared file sends nothing, and Pro's Monday run moves the pin. No earlier prerelease in the minor, a
+        # commit that cannot be read, a comparison GitHub cannot make, or one of 300 files or more (GitHub lists no more)
+        # counts as a change.
+        id: shared
         env:
           GH_TOKEN: ${{ github.token }}
-          PRO_DISPATCH_TOKEN: ${{ secrets.PRO_DISPATCH_TOKEN }}
-          PREVIOUS: ${{ steps.version.outputs.previous }}
-          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ needs.prerelease.outputs.previous }}
+          VERSION: ${{ needs.prerelease.outputs.version }}
         run: |
           shared="$(sed '/^#/d;/^$/d' eng/common/shared-files.txt)"
           base=""
@@ -242,20 +262,31 @@ jobs:
               echo "::notice::$base...$GITHUB_SHA changes 300 files or more, more than GitHub lists, so Tenantry Pro" \
                 "is told as if a shared file changed."
             elif ! grep -qFx -f <(echo "$shared") <<<"$changed"; then
-              echo "No shared file changed between $PREVIOUS ($base) and $GITHUB_SHA, so Tenantry Pro was not told."
+              echo "No shared file changed between $PREVIOUS ($base) and $GITHUB_SHA, so Tenantry Pro is not told."
               exit 0
             fi
           else
             echo "::warning::Could not compare $base and $GITHUB_SHA, so Tenantry Pro is told as if a shared file" \
               "changed."
           fi
-          if [ -z "$PRO_DISPATCH_TOKEN" ]; then
-            echo "::notice::PRO_DISPATCH_TOKEN is not set, so Tenantry Pro was not told about $VERSION; its Monday" \
-              "run moves the pin."
-            exit 0
-          fi
-          if ! GH_TOKEN="$PRO_DISPATCH_TOKEN" gh api --method POST repos/tenantry-org/tenantry-pro/dispatches \
-            -f event_type=tenantry-core-prerelease -f "client_payload[version]=$VERSION"; then
-            echo "::warning::Tenantry Pro refused the tenantry-core-prerelease event: check PRO_DISPATCH_TOKEN" \
-              "(RELEASING.md, Repository settings). Its Monday run moves the pin."
-          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Act as the tenantry-automation app
+        # For Pro alone, with only what sending the event needs. The token is revoked when the job ends.
+        if: steps.shared.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          repositories: tenantry-pro
+          permission-contents: write
+
+      - name: Send Tenantry Pro the event
+        # A refused event fails this job, not the publish before it. Pro's Monday run moves the pin all the same.
+        if: steps.shared.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ needs.prerelease.outputs.version }}
+        run: |
+          gh api --method POST repos/tenantry-org/tenantry-pro/dispatches \
+            -f event_type=tenantry-core-prerelease -f "client_payload[version]=$VERSION"

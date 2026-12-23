@@ -250,41 +250,6 @@ jobs:
             ./artifacts/SHA256SUMS
             ./artifacts/sbom/*.cdx.json
 
-      - name: Tell the agent skills about the release
-        # tenantry-org/tenantry-agent-skills moves its skills to a new minor's X.Y.0 (its update-version.yml), so only
-        # an X.Y.0 is sent, once NuGet.org lists it. The release is complete by now, so a missing SKILLS_DISPATCH_TOKEN
-        # (RELEASING.md, Repository settings), a version not yet listed or a refused event is reported without failing
-        # the run; the skills' Monday run picks the release up instead.
-        if: ${{ !contains(github.ref_name, '-') && endsWith(github.ref_name, '.0') }}
-        env:
-          GH_TOKEN: ${{ secrets.SKILLS_DISPATCH_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::SKILLS_DISPATCH_TOKEN is not set, so the agent skills were not told about $GITHUB_REF_NAME."
-            exit 0
-          fi
-          version="${GITHUB_REF_NAME#v}"
-          listed=false
-          deadline=$((SECONDS + 900))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            if curl --proto '=https' -fsSL --max-time 30 https://api.nuget.org/v3-flatcontainer/tenantry.core/index.json \
-              | jq -e --arg version "$version" '.versions | index($version) != null' > /dev/null; then
-              listed=true
-              break
-            fi
-            sleep 30
-          done
-          if [ "$listed" = false ]; then
-            echo "::notice::NuGet.org does not list Tenantry.Core $version after 15 minutes, so the agent skills were" \
-              "not told; their Monday run picks the release up."
-            exit 0
-          fi
-          if ! gh api --method POST repos/tenantry-org/tenantry-agent-skills/dispatches -f event_type=tenantry-release \
-            -f 'client_payload[package]=core' -f "client_payload[version]=$version"; then
-            echo "::warning::The agent skills repository refused the tenantry-release event: check SKILLS_DISPATCH_TOKEN" \
-              "(RELEASING.md, Repository settings). Their Monday run picks the release up."
-          fi
-
   dry-run:
     name: Dry run (nothing is published)
     runs-on: ubuntu-latest
@@ -312,8 +277,7 @@ jobs:
           echo "A release would attest each package's provenance, push each .nupkg to NuGet.org, Tenantry.Templates"
           echo "first, with any .snupkg beside it to the NuGet.org symbol server, and create a GitHub release with its"
           echo "CHANGELOG.md section as notes and the packages, their checksums and SBOMs attached, marked as the latest"
-          echo "release only if no higher release is tagged when it is created (scripts/newest-release.sh). For an"
-          echo "X.Y.0, it would then send tenantry-agent-skills a tenantry-release event."
+          echo "release only if no higher release is tagged when it is created (scripts/newest-release.sh)."
 
       - name: Show the release notes
         if: inputs.version != ''
