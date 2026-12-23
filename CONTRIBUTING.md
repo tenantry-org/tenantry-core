@@ -110,7 +110,8 @@ packages and .NET tools, of the database images, and of the actions `build-test.
 
 What needs a maintainer is listed in one issue, "Dependency updates need you", which closes by itself when nothing is
 left: a major update, an action no pull request runs (those that publish), a check that failed or did not finish, a
-conflict Dependabot did not resolve, or a failed run of Dependabot. To see why a branch would wait, run
+conflict Dependabot did not resolve, a failed run of Dependabot, or CI failing on `master` after one of these merges. To
+see why a branch would wait, run
 `dotnet run scripts/dependabot-updates.cs -- --explain origin/master <branch>`.
 
 ## Pull request flow
