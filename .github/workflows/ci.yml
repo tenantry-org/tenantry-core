@@ -60,11 +60,12 @@ jobs:
       - name: Build
         run: dotnet build Tenantry.slnx -c Release --no-restore
 
-  # Every push to master publishes its packages to NuGet.org as a prerelease (X.Y.0-alpha.0.N), so Tenantry Pro can
-  # build against master's packages from a clean clone. Stable versions come only from tags on release/X.Y
-  # (release.yml), on commits master does not contain, so master's versions only grow. It publishes the packages the
-  # Build & Test job of this run built, tested and checked, once build-test.yml's jobs and the Windows build have
-  # passed. Not the templates package, which only a release publishes.
+  # A push to master that changes the packages, or a file Tenantry Pro copies, since the newest prerelease publishes the
+  # packages to NuGet.org as the next one (X.Y.0-alpha.0.N), so Pro can build against master's packages from a clean
+  # clone; any other push publishes nothing (scripts/prerelease-changes.sh). Stable versions come only from tags on
+  # release/X.Y (release.yml), on commits master does not contain, so master's versions only grow. It publishes the
+  # packages the Build & Test job of this run built, tested and checked, once build-test.yml's jobs and the Windows
+  # build have passed. Not the templates package, which only a release publishes.
   prerelease:
     name: Publish the prerelease to NuGet
     runs-on: ubuntu-latest
@@ -80,7 +81,7 @@ jobs:
       id-token: write   # GitHub OIDC tokens, for NuGet.org's trusted publishing
     outputs:
       version: ${{ steps.version.outputs.version }}
-      previous: ${{ steps.version.outputs.previous }}
+      shared: ${{ steps.changes.outputs.shared }}   # true when a file Tenantry Pro copies changed
     concurrency:
       # One publish at a time, never cancelled. Each commit has its own version, so every waiting run publishes in
       # turn: queue: max keeps up to 100 waiting instead of only the newest.
@@ -93,7 +94,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false   # only Directory.Build.props and the script are needed
+          persist-credentials: false
+          fetch-depth: 0   # to compare with the commit of the prerelease before
 
       - name: Download the tested packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -108,8 +110,8 @@ jobs:
         run: rm ./artifacts/Tenantry.Templates.[0-9]*.nupkg
 
       - name: Check the packages carry master's next prerelease version
-        # X.Y.0-alpha.0.N, X.Y being MinVerMinimumMajorMinor, with N above every N published. Any other version, such as
-        # one a release tag on master's history would give (X.Y.0-rc.1.N, X.Y.1-alpha.0.N, or a smaller N), fails here.
+        # X.Y.0-alpha.0.N, X.Y being MinVerMinimumMajorMinor. Any other version, such as one a release tag on master's
+        # history would give (X.Y.0-rc.1.N, X.Y.1-alpha.0.N), fails here; a smaller N fails below.
         id: version
         run: |
           minor="$(sed -n 's:.*<MinVerMinimumMajorMinor>\(.*\)</MinVerMinimumMajorMinor>.*:\1:p' Directory.Build.props)"
@@ -129,32 +131,62 @@ jobs:
             echo "::error::$version is not $minor.0-alpha.0.N: master publishes only its own prereleases (RELEASING.md)"
             exit 1
           fi
-          # A version published already is a rerun's, which the next step checks
-          url="https://api.nuget.org/v3-flatcontainer/tenantry.core/index.json"
-          published="$(curl --proto '=https' --fail --silent --show-error --max-time 60 --retry 3 "$url")" || {
-            echo "::error::Could not read $url"
-            exit 1
-          }
-          if ! jq -e --arg version "$version" '.versions | index($version) != null' <<<"$published" > /dev/null; then
-            highest="$(jq -r --arg prefix "$prefix" '[.versions[] | select(startswith($prefix)) | ltrimstr($prefix)
-              | select(test("^[0-9]+$")) | tonumber] | max // -1' <<<"$published")"
-            if (( height <= highest )); then
-              echo "::error::$prefix$highest is published already, so $version would go backwards. Either a later" \
-                "push's run published first, and nothing needs doing, or a release tag is on master's history" \
-                "(RELEASING.md)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+
+      - name: Look for a change to publish
+        # Since the newest prerelease below this version that every package has (a push that failed part way leaves one
+        # only some have), whose nuspec names its commit. None in this minor, or a commit that cannot be read, counts as
+        # a change. Before the check of N, so a rerun of a push that published nothing still has nothing to do once a
+        # later push has published.
+        id: changes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREFIX: ${{ steps.version.outputs.prefix }}
+        run: |
+          height="${VERSION#"$PREFIX"}"
+          feed="https://api.nuget.org/v3-flatcontainer"
+          # A line for each package: its N in this minor, as a JSON array
+          heights=""
+          for project in src/*/*.csproj; do
+            url="$feed/$(basename "$project" .csproj | tr '[:upper:]' '[:lower:]')/index.json"
+            published="$(curl --proto '=https' --fail --silent --show-error --max-time 60 --retry 3 "$url")" || {
+              echo "::error::Could not read $url"
               exit 1
+            }
+            heights+="$(jq -c --arg prefix "$PREFIX" '[.versions[] | select(startswith($prefix)) | ltrimstr($prefix)
+              | select(test("^[0-9]+$")) | tonumber]' <<<"$published")"$'\n'
+          done
+          previous="$(jq -sr --argjson height "$height" 'length as $packages | add | group_by(.)
+            | map(select(length == $packages and .[0] < $height) | .[0]) | max // empty' <<<"$heights")"
+          base=""
+          if [ -n "$previous" ]; then
+            url="$feed/tenantry.core/$PREFIX$previous/tenantry.core.nuspec"
+            if nuspec="$(curl --proto '=https' --fail --silent --show-error --max-time 60 --retry 3 "$url")"; then
+              base="$(sed -n 's:.*<repository [^>]*commit="\([0-9a-f]*\)".*:\1:p' <<<"$nuspec" | head -n 1)"
             fi
           fi
-          # The prerelease before this one, from which the tell-pro job looks for a changed shared file
-          previous="$(jq -r --arg prefix "$prefix" --argjson height "$height" '[.versions[]
-            | select(startswith($prefix)) | ltrimstr($prefix) | select(test("^[0-9]+$")) | tonumber
-            | select(. < $height)] | max // empty' <<<"$published")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "previous=${previous:+$prefix$previous}" >> "$GITHUB_OUTPUT"
+          changes="$(bash scripts/prerelease-changes.sh "$base")"
+          echo "$changes"
+          echo "$changes" >> "$GITHUB_OUTPUT"
+          if grep -qx publish=false <<<"$changes"; then
+            echo "::notice::Nothing in the packages, and no file Tenantry Pro copies, changed since $PREFIX$previous," \
+              "so nothing is published"
+            exit 0
+          fi
+          # A version published already is a rerun's, which the next step checks
+          highest="$(jq -sr 'add | max // -1' <<<"$heights")"
+          if (( height <= highest )) &&
+            ! jq -se --argjson height "$height" 'add | index($height) != null' <<<"$heights" > /dev/null; then
+            echo "::error::$PREFIX$highest is published already, so $VERSION would go backwards. Either a later push's" \
+              "run published first, and nothing needs doing, or a release tag is on master's history (RELEASING.md)"
+            exit 1
+          fi
 
       - name: Check the version is unpublished on NuGet.org
         # A rerun of a commit already published skips the push. A version only some packages have fails, and so does one
         # published from another commit: a published package cannot be replaced.
+        if: steps.changes.outputs.publish == 'true'
         id: unpublished
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -214,66 +246,23 @@ jobs:
 
   # Tenantry Pro copies the files eng/common/shared-files.txt lists, and its CI checks the copies against the Core it
   # pins, so a prerelease that changes one leaves Pro red until its pin moves to it. The tenantry-core-prerelease event
-  # starts Pro's update-core-pin.yml with the version. It is sent as the tenantry-automation GitHub App, which trusts
-  # this workflow's pushes to master in the automation environment, so no token or key is stored (RELEASING.md,
-  # Repository settings). A job of its own, so nothing that publishes can act as the app, nor the reverse.
+  # starts Pro's update-core-pin.yml with the version. A prerelease that changes none sends nothing, and Pro's Monday run
+  # moves the pin. It is sent as the tenantry-automation GitHub App, which trusts this workflow's pushes to master in the
+  # automation environment, so no token or key is stored (RELEASING.md, Repository settings). A job of its own, so
+  # nothing that publishes can act as the app, nor the reverse.
   tell-pro:
     name: Tell Tenantry Pro when a shared file changed
     runs-on: ubuntu-latest
-    needs: prerelease   # skipped with it, so only for a push to master whose prerelease is published
+    needs: prerelease   # skipped with it, so only for a push to master
+    if: needs.prerelease.outputs.shared == 'true'
     timeout-minutes: 10
     environment: automation   # no reviewers; only master
     permissions:
-      contents: read
       id-token: write   # a GitHub OIDC token, to act as the app
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false   # only the list of shared files is needed
-
-      - name: Look for a changed shared file
-        # From the commit of the prerelease before this one, which its nuspec names, not from the push's previous commit:
-        # a push whose run failed published nothing, so its changes reach Pro with this prerelease. A prerelease that
-        # changes no shared file sends nothing, and Pro's Monday run moves the pin. No earlier prerelease in the minor, a
-        # commit that cannot be read, a comparison GitHub cannot make, or one of 300 files or more (GitHub lists no more)
-        # counts as a change.
-        id: shared
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREVIOUS: ${{ needs.prerelease.outputs.previous }}
-          VERSION: ${{ needs.prerelease.outputs.version }}
-        run: |
-          shared="$(sed '/^#/d;/^$/d' eng/common/shared-files.txt)"
-          base=""
-          if [ -n "$PREVIOUS" ]; then
-            url="https://api.nuget.org/v3-flatcontainer/tenantry.core/$PREVIOUS/tenantry.core.nuspec"
-            if nuspec="$(curl --proto '=https' --fail --silent --show-error --max-time 60 --retry 3 "$url")"; then
-              base="$(sed -n 's:.*<repository [^>]*commit="\([0-9a-f]*\)".*:\1:p' <<<"$nuspec" | head -n 1)"
-            fi
-          fi
-          if [ -z "$base" ]; then
-            echo "::warning::Could not read the commit of the prerelease before $VERSION (${PREVIOUS:-none in this" \
-              "minor}), so Tenantry Pro is told as if a shared file changed."
-          elif changed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA" \
-            --jq '.files[].filename')"; then
-            if (( $(grep -c . <<<"$changed") >= 300 )); then
-              echo "::notice::$base...$GITHUB_SHA changes 300 files or more, more than GitHub lists, so Tenantry Pro" \
-                "is told as if a shared file changed."
-            elif ! grep -qFx -f <(echo "$shared") <<<"$changed"; then
-              echo "No shared file changed between $PREVIOUS ($base) and $GITHUB_SHA, so Tenantry Pro is not told."
-              exit 0
-            fi
-          else
-            echo "::warning::Could not compare $base and $GITHUB_SHA, so Tenantry Pro is told as if a shared file" \
-              "changed."
-          fi
-          echo "changed=true" >> "$GITHUB_OUTPUT"
-
       - name: Act as the tenantry-automation app
         # For Pro alone, with only what sending the event needs. The token is revoked when the job ends.
-        if: steps.shared.outputs.changed == 'true'
         id: app-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
@@ -283,7 +272,6 @@ jobs:
 
       - name: Send Tenantry Pro the event
         # A refused event fails this job, not the publish before it. Pro's Monday run moves the pin all the same.
-        if: steps.shared.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.prerelease.outputs.version }}
