@@ -16,11 +16,11 @@ says so, so you can alert on them. Above all, alert on 2001, a save that tried t
 | 1001 | `TenantResolved` | Debug | A request's tenant is made current. |
 | 1002 | `NoTenantIdentifier` | Debug | A request carries no identifier, and its endpoint does not require a tenant. |
 | 1003 | `TenantRequired` | Warning | A request carries no identifier, and its endpoint requires a tenant. |
-| 1004 | `TenantNotFound` | Warning | A request's identifier names no tenant, and its endpoint requires a tenant. |
+| 1004 | `TenantNotFound` | Warning | A request's identifier names no tenant, and its endpoint requires a tenant. The entry has the identifier's first 100 characters, with control characters replaced. |
 | 1005 | `TenantAccessDenied` | Warning | An access validator refuses a request's tenant. |
 | 1006 | `ContinuingWithoutTenant` | Debug | A request's identifier names no tenant, one that is not active, or one it may not use, and its endpoint does not require a tenant. |
 | 1007 | `TenantryBeforeRouting` | Warning | `app.UseTenantry()` ran before routing chose the endpoint. The endpoint has `RequireTenant()` or `AllowMissingTenant()`, or the route value `ResolveFromRouteValue` reads. Requests without a tenant are still rejected where one is required. Logged once. |
-| 1008 | `TenantryBeforeAuthentication` | Warning | The authentication middleware ran after `app.UseTenantry()`. It signed in a user in whom `ResolveFromClaim`, or another resolver that reads the user, finds a tenant, so the resolver missed it. Logged once. |
+| 1008 | `TenantryBeforeAuthentication` | Warning | `app.UseTenantry()` ran before the authentication middleware. It rejected a request without having seen a user, or a resolver that reads the user missed the tenant of one signed in later. Logged once. |
 | 1009 | `OutputCacheBeforeTenantry` | Warning | The output cache ran before `app.UseTenantry()` for a request, so `IsolateOutputCache()` did not cache its response. Logged once. |
 | 1010 | `TenantResolutionAfterAuthentication` | Warning | `app.UseTenantResolution()` ran after the authentication middleware, so authentication used no tenant's settings. Logged once. |
 | 1011 | `TenantryDidNotRun` | Error | `app.UseTenantResolution()` resolved a request, but `app.UseTenantry()` did not run before its endpoint. The endpoint was not run (500). |

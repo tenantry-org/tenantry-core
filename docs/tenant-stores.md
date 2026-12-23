@@ -203,7 +203,9 @@ app.MapPost("/admin/tenants/{id}/suspend", async (string id, AppDbContext db, IT
 
     t.IsActive = false;
     await db.SaveChangesAsync(ct);
-    await tenants.InvalidateAsync(id, ct);   // by its id and every identifier it was found by
+
+    // Not ct: the change is saved, so a client that disconnects now must not stop the caches from hearing of it.
+    await tenants.InvalidateAsync(id, CancellationToken.None);   // by its id and every identifier it was found by
     return Results.NoContent();
 });
 ```

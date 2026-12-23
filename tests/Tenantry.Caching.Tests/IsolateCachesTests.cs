@@ -524,4 +524,42 @@ public sealed class IsolateCachesTests
             return Task.CompletedTask;
         }
     }
+
+    // Every id of this type is the same text, so two tenants would share one entry.
+    [Fact]
+    public async Task AKeyTypeThatWritesEveryIdAlike_IsRefused_RatherThanSharingEntries()
+    {
+        ServiceCollection services = new();
+        services.AddSingleton<HybridCache>(_inner);
+        services.AddTenantry<UnprintableId>(tenant => tenant.UseInMemoryStore([]).IsolateCaches());
+        await using var provider = services.BuildServiceProvider();
+        var cache = provider.GetRequiredService<HybridCache>();
+
+        using (provider.GetRequiredService<ITenantContextSetter<UnprintableId>>().MakeCurrent(
+                   new TenantDescriptor<UnprintableId> { TenantId = new UnprintableId(1), Name = "Acme" }))
+        {
+            await cache.Awaiting(c => c.GetOrCreateAsync("key", _ => ValueTask.FromResult(1), cancellationToken: TestContext.Current.CancellationToken).AsTask())
+                .Should().ThrowAsync<InvalidOperationException>().WithMessage("*UnprintableId.TryParse does not read back*");
+        }
+    }
+
+    private sealed class UnprintableId(int value) : IEquatable<UnprintableId>, IParsable<UnprintableId>
+    {
+        private readonly int _value = value;
+
+        public static UnprintableId Parse(string s, IFormatProvider? provider) => new(int.Parse(s, provider));
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out UnprintableId result)
+        {
+            var parsed = int.TryParse(s, provider, out var value);
+            result = new UnprintableId(value);
+            return parsed;
+        }
+
+        public bool Equals(UnprintableId? other) => other?._value == _value;
+
+        public override bool Equals(object? obj) => Equals(obj as UnprintableId);
+
+        public override int GetHashCode() => _value;
+    }
 }

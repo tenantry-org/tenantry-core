@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics;
@@ -504,9 +505,12 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
                 TenantResolutionLog.TenantRequired(_logger, request.Method, request.Path, statusCode);
                 break;
             case ResolutionResult.NotFound:
-                TenantResolutionLog.TenantNotFound(_logger, resolution.Identifier!, request.Method, request.Path, statusCode);
+                TenantResolutionLog.TenantNotFound(
+                    _logger, ForLog(resolution.Identifier!), request.Method, request.Path, statusCode);
                 break;
         }
+
+        await WarnIfNotAuthenticatedAsync(context, resolution).ConfigureAwait(false);
 
         var reason = resolution.Result switch
         {
@@ -535,6 +539,12 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             }
         }
 
+        if (IsGrpc(request))
+        {
+            RejectGrpc(context.Response, rejected.StatusCode, resolution.Result, $"{title}: {detail}");
+            return;
+        }
+
         context.Response.StatusCode = rejected.StatusCode;
 
         // Never repeats the identifier the request sent.
@@ -546,6 +556,57 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
                 ProblemDetails = new ProblemDetails { Status = rejected.StatusCode, Title = title, Detail = detail },
             }).ConfigureAwait(false);
         }
+    }
+
+    // A request rejected before the authentication middleware ran may be one it would have signed in: every request that
+    // needs the user is then rejected, and nothing else says why. The middleware sets the feature on every request.
+    private async ValueTask WarnIfNotAuthenticatedAsync(HttpContext context, TenantResolution<TKey> resolution)
+    {
+        var mayNeedUser = resolution.Result == ResolutionResult.AccessDenied ||
+            (resolution.Result == ResolutionResult.Missing &&
+             resolution.MissedResolvers?.Any(resolver => resolver.RequiresUser) == true);
+
+        if (mayNeedUser &&
+            Volatile.Read(ref _warnedBeforeAuthentication) == 0 &&
+            context.Features.Get<IAuthenticationFeature>() is null &&
+            !TenantUserCheck.IsSignedInOrHasClaims(context.User) &&
+            context.RequestServices.GetService<IAuthenticationSchemeProvider>() is { } schemes &&
+            await schemes.GetDefaultAuthenticateSchemeAsync().ConfigureAwait(false) is not null &&
+            Interlocked.Exchange(ref _warnedBeforeAuthentication, 1) == 0)
+        {
+            TenantResolutionLog.TenantryBeforeAuthentication(_logger, context.Request.Method, context.Request.Path);
+        }
+    }
+
+    // The identifier is the client's text. In a log written as plain text, a line break could forge an entry.
+    private static string ForLog(string identifier)
+    {
+        const int longest = 100;
+        var text = identifier.Length <= longest ? identifier : string.Concat(identifier.AsSpan(0, longest), "…");
+
+        return text.Any(char.IsControl) ? string.Concat(text.Select(c => char.IsControl(c) ? '\uFFFD' : c)) : text;
+    }
+
+    private static bool IsGrpc(HttpRequest request) =>
+        request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) == true;
+
+    // A gRPC client reads the status in grpc-status, which a response without a body carries as a header. It reports a
+    // plain 400 as Internal and a plain 404 as Unimplemented.
+    private static void RejectGrpc(HttpResponse response, int statusCode, ResolutionResult result, string message)
+    {
+        const int notFound = 5, permissionDenied = 7, failedPrecondition = 9, unauthenticated = 16;
+
+        response.StatusCode = StatusCodes.Status200OK;
+        response.ContentType = "application/grpc";
+        response.Headers["grpc-message"] = message;
+        response.Headers["grpc-status"] = ((statusCode, result) switch
+        {
+            (StatusCodes.Status401Unauthorized, _) => unauthenticated,
+            (StatusCodes.Status403Forbidden, _) => permissionDenied,
+            (_, ResolutionResult.Missing) => failedPrecondition,
+            (_, ResolutionResult.NotFound) => notFound,
+            _ => permissionDenied,
+        }).ToString(CultureInfo.InvariantCulture);
     }
 }
 

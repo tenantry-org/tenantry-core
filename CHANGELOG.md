@@ -58,9 +58,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the derived one is what you want: it now wins ([Access control](docs/access-control.md)).
 - Call `app.UseTenantry()` in the main pipeline if an endpoint that requires a tenant could be reached without it. That
   endpoint now returns `500` (event 1017).
+- A tenant key type of your own must read back the text its ids are written as, or `IsolateCaches()`,
+  `IsolateOutputCache()` and per-tenant options now throw `InvalidOperationException`: override its `ToString()`
+  ([The tenant key](docs/core-concepts.md#the-tenant-key-tkey)).
 
 ### Security
 
+- `IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse a tenant key type that does not read back what
+  it writes. Before, a key type without a `ToString()` of its own gave every tenant the same key, so tenants shared
+  cache entries, cached responses and options.
 - The access validators now check the user an endpoint runs as. With `app.UseTenantry()` before
   `app.UseAuthorization()`, they checked the default scheme's user, and an endpoint whose policy names another scheme
   (`[Authorize(AuthenticationSchemes = "Bearer")]`) then ran as a user they had never seen. A user of one tenant could
@@ -76,6 +82,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `TenantIds.FormatExact`, for a tenant id as text that decides whose data is used. It throws when the key type does not
+  read the id back.
+- A gRPC call without a tenant it may use is refused with a gRPC status (`FailedPrecondition`, `NotFound` or
+  `PermissionDenied`). Clients reported the HTTP status as `Internal` or `Unimplemented`
+  ([Status codes](docs/aspnetcore-integration.md#status-codes)).
 - `ITenantResolver.RequiresUser`, for a resolver that reads the signed-in user. With `app.UseTenantResolution()`,
   resolution waits for authentication at the first such resolver. Before, only the built-in ones could say so, and a
   client's header won over a custom resolver that read the user.
@@ -225,6 +236,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `UseTenantry()` on a gRPC client with a `dns:///` or `static:///` address, for client-side load balancing, sends the
+  tenant. Before, every call went without it, and nothing said so.
+- `UseTenantry()` on a client whose `BaseAddress` depends on the tenant, or changes while the application runs, sends the
+  tenant to each address. Before, only the first one read got it. Configuration that needs a tenant no longer stops the
+  host as it starts.
+- The default value of a generated id type that equals nothing, such as Vogen's, counts as no tenant, so new rows get the
+  current tenant's id.
+- Event 1008 is also logged when `app.UseTenantry()` rejects a request before `app.UseAuthentication()` has run, which made
+  an access check refuse every user without saying why.
+- The warning for an unknown tenant (event 1004) no longer writes control characters from the request to the log, and cuts
+  the identifier to 100 characters.
 - `[RequireTenant]` or `[AllowMissingTenant]` on a controller, an override or a hub wins over the one on what it derives
   from. Before, the base class's won, so an endpoint that said it required a tenant could run without one. On hubs and
   Razor components, the attribute now also wins over `.RequireTenant()` or `.AllowMissingTenant()` where they are mapped, as on

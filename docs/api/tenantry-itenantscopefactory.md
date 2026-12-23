@@ -43,6 +43,8 @@ Does not look the tenant up or check that it is active, so pass a tenant you alr
 
 Opens no log scope, so entries written in the scope carry no `TenantId` unless you open one with [`TenantTelemetry.CreateLogScope<TKey>`](tenantry-tenanttelemetry.md).
 
+Do not hold the scope across a `yield return`: an `async` iterator loses the tenant after its first one, and an ordinary iterator leaves the tenant current in the code that reads it.
+
 ### `RunInScopeAsync(TKey, Func<ITenantScope<TKey>, CancellationToken, Task>, CancellationToken)`
 
 Looks the tenant up with [`ITenantLookup<TKey>`](tenantry-itenantlookup.md), then runs `work` inside a new scope for it (see [`ITenantScopeFactory<TKey>.CreateScope`](tenantry-itenantscopefactory.md)). The scope is disposed when the work completes or throws. The caller's current tenant is never changed.

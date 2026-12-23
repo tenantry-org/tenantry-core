@@ -4,7 +4,7 @@ Namespace: `Tenantry` · Package: `Tenantry.Core` · [API reference](README.md)
 
 The current tenant, for a request or an [`ITenantScopeFactory<TKey>`](tenantry-itenantscopefactory.md) scope.
 
-A singleton over an `AsyncLocal<T>`: the value belongs to the async flow, not to the instance.
+A singleton over an `AsyncLocal<T>`: the value belongs to the async flow, not to the instance. So a singleton keeps this, and never a value read from it: a [`ITenantContext<TKey>.CurrentTenantId`](tenantry-itenantcontext.md) read in its constructor is the first tenant's for the life of the process.
 
 ```csharp
 public interface ITenantContext<TKey> where TKey : IEquatable<TKey>, IParsable<TKey>

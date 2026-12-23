@@ -96,7 +96,11 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     }));
 ```
 
-A rejection's body is empty unless an `IProblemDetailsService` is registered (`builder.Services.AddProblemDetails()`).
+A gRPC call gets a gRPC status instead, with HTTP status 200: `FailedPrecondition` when it names no tenant, `NotFound`
+when the tenant does not exist, and `PermissionDenied` when it may not use it, or when access validators hide which. If
+you changed the status code to 401, it gets `Unauthenticated`.
+
+For other requests, a rejection's body is empty unless an `IProblemDetailsService` is registered (`builder.Services.AddProblemDetails()`).
 Then it is `application/problem+json` with the status, a title (`Tenant required`, `Tenant not found`,
 `Tenant access denied`) and a short detail. The body never repeats the identifier the request sent. Customise the
 problem details as usual, with `AddProblemDetails(options => options.CustomizeProblemDetails = …)`, or write a
@@ -269,8 +273,8 @@ renders anything.
 - If the middleware runs before routing, a request without a tenant to an endpoint that requires one is still
   rejected. But `RequireTenantByDefault()` then applies to `AllowMissingTenant()` endpoints too, and route values are
   not there to resolve from. The middleware logs this once ([event 1007](diagnostics.md#logs)).
-- If the authentication middleware runs after it, `ResolveFromClaim` sees no user. The middleware logs this once
-  (event 1008).
+- If the authentication middleware runs after it, `ResolveFromClaim` and the access validators see no user, so they
+  reject every request that needs one. The middleware logs this once (event 1008).
 
 ### Endpoints that name an authentication scheme
 

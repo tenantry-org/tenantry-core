@@ -53,8 +53,8 @@ internal static partial class TenantResolutionLog
     public static partial void TenantryBeforeRouting(ILogger logger, string endpoint);
 
     [LoggerMessage(1008, LogLevel.Warning,
-        "The authentication middleware ran after app.UseTenantry() for request {Method} {Path}, so ResolveFromClaim " +
-        "did not see its user's claims. Call app.UseAuthentication() before app.UseTenantry(). Logged once",
+        "app.UseTenantry() ran for request {Method} {Path} before the authentication middleware, so no resolver or " +
+        "access validator saw its user. Call app.UseAuthentication() before app.UseTenantry(). Logged once",
         EventName = "TenantryBeforeAuthentication")]
     public static partial void TenantryBeforeAuthentication(ILogger logger, string method, string path);
 

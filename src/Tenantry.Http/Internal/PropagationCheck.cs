@@ -19,6 +19,11 @@ internal sealed class PropagationCheck
         services.AddOptions<PropagationCheck>(name)
             .Validate<IServiceProvider>((_, provider) =>
             {
+                // Configuration that gives each tenant an address of its own may need a tenant, and there is none as the
+                // host starts. The client fails with the configuration's own exception if it still throws when created.
+                if (serviceAddress is null && !PropagationTarget.CanReadAddress(provider, name))
+                    return provider.GetRequiredService<ITenantHeaderSource>() is not null;
+
                 using var handler = TenantPropagationHandler.Create(provider, name, serviceAddress);
                 return true;
             })

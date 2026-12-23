@@ -51,6 +51,10 @@ public interface ITenantScopeFactory<TKey>
     /// Opens no log scope, so entries written in the scope carry no <c>TenantId</c> unless you open one with
     /// <see cref="TenantTelemetry.CreateLogScope{T}(T)"/>.
     /// </para>
+    /// <para>
+    /// Do not hold the scope across a <c>yield return</c>: an <c>async</c> iterator loses the tenant after its first
+    /// one, and an ordinary iterator leaves the tenant current in the code that reads it.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException">The tenant's id is the key type's default value or an empty string, which Tenantry reserves for "no tenant".</exception>
     /// <returns>

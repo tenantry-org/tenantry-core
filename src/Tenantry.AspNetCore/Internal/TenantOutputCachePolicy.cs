@@ -53,7 +53,7 @@ internal sealed class TenantOutputCachePolicy<TKey>(ITenantContext<TKey> tenantC
         // A tenant's responses, and those for no tenant, vary by different keys, so no tenant id can name the latter.
         if (tenantContext.CurrentTenant is { } tenant)
         {
-            var tenantId = TenantIds.Format(tenant.TenantId);
+            var tenantId = TenantIds.FormatExact(tenant.TenantId);
             context.CacheVaryByRules.VaryByValues[TenantKey] = tenantId;
             context.Tags.Add(TenantTag(tenantId));
             context.Tags.Add(AllTenantsTag);
@@ -101,7 +101,7 @@ internal sealed class TenantOutputCacheInvalidation<TKey>(IServiceProvider servi
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
     public ValueTask InvalidateAsync(TKey tenantId, CancellationToken cancellationToken) =>
-        Evict(TenantOutputCachePolicy<TKey>.TenantTag(TenantIds.Format(tenantId)), cancellationToken);
+        Evict(TenantOutputCachePolicy<TKey>.TenantTag(TenantIds.FormatExact(tenantId)), cancellationToken);
 
     public ValueTask InvalidateAllAsync(CancellationToken cancellationToken) =>
         Evict(TenantOutputCachePolicy<TKey>.AllTenantsTag, cancellationToken);

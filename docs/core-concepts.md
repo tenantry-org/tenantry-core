@@ -18,8 +18,10 @@ where TKey : IEquatable<TKey>, IParsable<TKey>
 Tenantry writes an id as text with `IFormattable.ToString(null, CultureInfo.InvariantCulture)`, or `ToString()` for a
 type that is not `IFormattable`, and reads it back with `Parse`. A key type of your own, such as a strongly typed id,
 must read back what it writes: a `record struct` that does not override `ToString()` writes
-`TenantId { Value = … }`, which its `Parse` does not read. Tenantry.Http refuses to send such an id, and a job or
-message that carries one resolves no tenant.
+`TenantId { Value = … }`, which its `Parse` does not read. A class that does not override it writes the same text for
+every id, so all tenants would share one cache entry. Tenantry.Http refuses to send an id that does not read back, and
+`IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse to use one as a key
+(`InvalidOperationException`). A job or message that carries one resolves no tenant.
 
 An application has one key type, used by its entities, store and registration. Calling `AddTenantry` with a second
 one throws. An entity that implements `ITenantEntity<string>` in a `Guid` application fails its model's first query or
@@ -192,6 +194,11 @@ your caller, and concurrent requests never see each other's tenant. `ITenantCont
 
 - Make a tenant current (`MakeCurrent`, or `ITenantScopeFactory.CreateScope`) in the method that does the work. A tenant
   made current inside an `async` helper is not current for the helper's caller.
+- In a singleton, keep the `ITenantContext<TKey>`, never a value read from it. A `CurrentTenantId` read in the
+  constructor is the first tenant's for the life of the process, so every later tenant would get that one's data.
+- Do not hold a scope open across a `yield return`. An `async` iterator loses the tenant after its first `yield`, and an
+  ordinary one leaves its tenant current in the code that reads it. Collect the results inside the scope and return
+  them, or make the tenant current where they are read.
 - A `Task.Run(...)` started inside a scope inherits the tenant it had then. For work that runs after the scope is
   disposed, capture the tenant id and run the work by id ([Non-HTTP hosts](non-http-hosts.md)).
 

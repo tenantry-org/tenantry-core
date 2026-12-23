@@ -206,8 +206,8 @@ synchronous call cannot ([Database per tenant](efcore-integration.md#database-pe
 ## Claim-based resolution or validation never matches
 
 - `UseTenantry()` runs before `UseAuthentication()`, so `HttpContext.User` is empty
-  ([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)). For `ResolveFromClaim`, the middleware logs this
-  once ([event 1008](diagnostics.md#logs)).
+  ([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)). The middleware logs this once
+  ([event 1008](diagnostics.md#logs)).
 - An MVC `AuthorizeFilter` names a scheme that is not the default, so its user is signed in after `UseTenantry()`. Name
   the scheme on the endpoint instead, with `[Authorize(AuthenticationSchemes = …)]` or `RequireAuthorization`.
 - `UseTenantry()` runs before `UseRouting()`, so the scheme the endpoint names is not known yet. Call `UseRouting()`

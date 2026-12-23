@@ -178,6 +178,56 @@ public sealed class TenantPropagationHandlerTests
     }
 
     [Fact]
+    public async Task ABaseAddressThatDependsOnTheTenant_CarriesEachTenantToItsOwn()
+    {
+        ServiceProvider? services = null;
+        var (provider, recorder) = Build<string>(client =>
+        {
+            var tenant = services!.GetRequiredService<ITenantContext<string>>().CurrentTenantId;
+            client.BaseAddress = new Uri($"https://{tenant ?? "none"}.billing.internal");
+        });
+        await using var _ = services = provider;
+
+        foreach (var tenant in new[] { "acme", "globex" })
+        {
+            using (MakeCurrent(provider, tenant))
+            {
+                await Client(provider).GetAsync("/invoices", TestContext.Current.CancellationToken);
+                await Client(provider).GetAsync("https://payments.example.com/charge", TestContext.Current.CancellationToken);
+            }
+        }
+
+        recorder.TenantHeaders.Should().Equal("acme", null, "globex", null);
+    }
+
+    [Theory]
+    [InlineData("dns:///billing.internal:5000")]
+    [InlineData("static:///billing")]
+    public async Task AnAddressAGrpcResolverReads_CarriesTheTenantToWhateverItResolvesTo(string address)
+    {
+        var (provider, recorder) = Build<string>(serviceAddress: new Uri(address));
+        await using var _ = provider;
+
+        using (MakeCurrent(provider, "acme"))
+            await Client(provider).GetAsync("http://10.0.0.7:5000/inventory.Inventory/Get", TestContext.Current.CancellationToken);
+
+        recorder.TenantHeaders.Should().Equal("acme");
+    }
+
+    [Fact]
+    public async Task TheHostStarts_WithAClientWhoseConfigurationNeedsATenant()
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.AddTenantry<string>(tenant => tenant.UseInMemoryStore([]));
+        builder.Services.AddHttpClient("billing", (sp, client) =>
+            client.BaseAddress = new Uri($"https://{sp.GetRequiredService<ITenantContext<string>>().RequiredTenant.TenantId}.internal")).UseTenantry();
+        using var host = builder.Build();
+
+        await host.Awaiting(h => h.StartAsync(TestContext.Current.CancellationToken)).Should().NotThrowAsync();
+        await host.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task ACopyOfTheRequest_SentByAHandlerBeforeUseTenantry_IsCheckedByItsAddress()
     {
         var (provider, recorder) = Build<string>(client => client.BaseAddress = Billing, handlerBefore: () => new SendsACopy());

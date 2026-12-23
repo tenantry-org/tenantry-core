@@ -183,6 +183,88 @@ public sealed class RequirementTests
         (await client.GetStringAsync("/", TestContext.Current.CancellationToken)).Should().Be("acme");
     }
 
+    [Theory]
+    [InlineData(null, false, "9")]
+    [InlineData("no-such-tenant", false, "5")]
+    [InlineData("no-such-tenant", true, "7")]
+    [InlineData("acme", true, "7")]
+    public async Task AGrpcRequest_IsRejectedWithAGrpcStatus(string? tenantId, bool validated, string grpcStatus)
+    {
+        await using var app = await StartAsync(
+            validated ? tenant => tenant.ValidateTenantAccess((_, _) => false) : null,
+            endpoints: a => a.MapPost("/orders.Orders/Get", () => "ran").RequireTenant());
+        using var client = app.GetTestClient();
+        using HttpRequestMessage request = new(HttpMethod.Post, "/orders.Orders/Get") { Content = new ByteArrayContent([]) };
+        request.Content.Headers.ContentType = new("application/grpc");
+        if (tenantId is not null)
+            request.Headers.Add("X-Tenant-Id", tenantId);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/grpc");
+        response.Headers.GetValues("grpc-status").Should().Equal(grpcStatus);
+        response.Headers.GetValues("grpc-message").Should().ContainSingle().Which.Should().NotContain("acme");
+    }
+
+    [Fact]
+    public async Task AnIdentifierInTheLog_HasNoLineBreaks_AndIsCut()
+    {
+        RecordingLoggerProvider logs = new();
+        await using var app = await StartAsync(
+            configure: tenant => tenant.ResolveFromQueryString("tenant"),
+            endpoints: a => a.MapGet("/", () => "ran").RequireTenant(),
+            logs: logs);
+
+        await GetAsync(app, "/?tenant=" + Uri.EscapeDataString("x\r\nwarn: forged" + new string('y', 5000)));
+
+        var message = logs.For(1004).Should().ContainSingle().Which.Message;
+        message.Any(char.IsControl).Should().BeFalse();
+        message.Length.Should().BeLessThan(300);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 0)]
+    [InlineData(true, true, 0)]
+    public async Task ARejectionBeforeAuthentication_SaysSoOnce(bool fromHeader, bool rightOrder, int warnings)
+    {
+        RecordingLoggerProvider logs = new();
+        await using var app = await StartAsync(
+            services: s =>
+            {
+                s.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+                s.AddTenantry<string>(tenant =>
+                {
+                    tenant.UseInMemoryStore([new TenantDescriptor<string> { TenantId = "acme", Name = "Acme" }]).RequireTenantByDefault();
+                    if (fromHeader)
+                        tenant.ResolveFromHeader("X-Tenant-Id").ValidateTenantAccessByClaim("tenant_id");
+                    else
+                        tenant.ResolveFromClaim();
+                });
+            },
+            pipeline: a =>
+            {
+                if (rightOrder)
+                    a.UseAuthentication();
+                a.UseRouting();
+                a.UseTenantry();
+                if (!rightOrder)
+                    a.UseAuthentication();
+            },
+            endpoints: a => a.MapGet("/", () => "ran"),
+            logs: logs,
+            automaticAuthentication: false);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", "acme");
+
+        await client.GetAsync("/", TestContext.Current.CancellationToken);
+        await client.GetAsync("/", TestContext.Current.CancellationToken);
+
+        logs.For(1008).Should().HaveCount(warnings);
+    }
+
     [Fact]
     public void ARejectionHandler_CanBeTestedOnItsOwn()
     {
@@ -239,7 +321,8 @@ public sealed class RequirementTests
         Action<IServiceCollection>? services = null,
         Action<WebApplication>? pipeline = null,
         Action<WebApplication>? endpoints = null,
-        RecordingLoggerProvider? logs = null)
+        RecordingLoggerProvider? logs = null,
+        bool automaticAuthentication = true)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -263,6 +346,13 @@ public sealed class RequirementTests
         }
 
         var app = builder.Build();
+
+        if (!automaticAuthentication)
+        {
+            // WebApplication adds the authentication middleware first, unless the application says it adds its own.
+            ((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
+        }
+
         (pipeline ?? (a => a.UseTenantry()))(app);
         endpoints?.Invoke(app);
 

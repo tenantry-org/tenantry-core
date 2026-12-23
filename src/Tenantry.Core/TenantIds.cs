@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Tenantry;
 
@@ -30,6 +32,40 @@ public static class TenantIds
         return tenantId is IFormattable formattable
             ? formattable.ToString(null, CultureInfo.InvariantCulture)
             : tenantId.ToString() ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Formats a tenant id as <see cref="Format{TKey}"/> does, where the text decides whose data is used: a cache key, or
+    /// an id sent to another service. Throws when the key type does not read the same id back from it.
+    /// </summary>
+    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <param name="tenantId">The tenant id.</param>
+    /// <returns>The id as text, which no other tenant's id has.</returns>
+    /// <remarks>
+    /// A key type that does not override <see cref="object.ToString"/> can write every id as the same text, its type
+    /// name. Every tenant would then share one cache entry.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="tenantId"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The key type's <c>TryParse</c> does not read the text back as the same id.
+    /// </exception>
+    public static string FormatExact<TKey>(TKey tenantId)
+        where TKey : IEquatable<TKey>, IParsable<TKey>
+    {
+        var text = Format(tenantId);
+
+        // These read back what they write. The others are parsed on each call.
+        if (typeof(TKey) == typeof(string) || typeof(TKey) == typeof(Guid) ||
+            typeof(TKey) == typeof(int) || typeof(TKey) == typeof(long) ||
+            (TKey.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && parsed.Equals(tenantId)))
+        {
+            return text;
+        }
+
+        throw new InvalidOperationException(
+            $"The tenant's id formats as '{text}', which {typeof(TKey).Name}.TryParse does not read back as the same id, " +
+            $"so the text could stand for another tenant. Make {typeof(TKey).Name} implement IFormattable, or override " +
+            "its ToString(), to return the text its Parse reads.");
     }
 
     /// <summary>
@@ -65,7 +101,13 @@ public static class TenantIds
     /// <returns>Whether the id is one Tenantry reserves for "no tenant".</returns>
     public static bool IsReserved<TKey>([NotNullWhen(false)] TKey? tenantId)
         where TKey : IEquatable<TKey>, IParsable<TKey> =>
-        tenantId is null or string { Length: 0 } || EqualityComparer<TKey>.Default.Equals(tenantId, default!);
+        tenantId is null or string { Length: 0 } || EqualityComparer<TKey>.Default.Equals(tenantId, default!) ||
+        (typeof(TKey).IsValueType && IsAllZeros(ref tenantId));
+
+    // A generated id type, such as Vogen's, can say that its default value equals nothing, not even itself. Every
+    // value type's default is all zeros, whatever its Equals says.
+    private static bool IsAllZeros<TKey>(ref TKey tenantId) =>
+        !MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<TKey, byte>(ref tenantId), Unsafe.SizeOf<TKey>()).ContainsAnyExcept((byte)0);
 
     /// <summary>Throws for an id that no tenant can have, as an argument named <paramref name="paramName"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="tenantId"/> is null.</exception>

@@ -46,7 +46,7 @@ provider built without a host, the client fails when it is created.
 
 ### Which requests carry it
 
-- While a tenant is current, the request carries its id, formatted with the invariant culture (`TenantIds.Format`).
+- While a tenant is current, the request carries its id, formatted with the invariant culture (`TenantIds.FormatExact`).
   With none, it carries no header, and the called service decides what that means, for example with
   `RequireTenant()`.
 - A request that already carries the header throws `InvalidOperationException` unless it names the current tenant, so
@@ -60,6 +60,10 @@ provider built without a host, the client fails when it is created.
   `BaseAddress`, get the header. A request with an absolute address elsewhere goes without it. The address is
   compared before any handler changes it, so a service discovery address such as `https+http://billing` (.NET Aspire's
   service defaults) works: the request carries the tenant to whichever endpoint service discovery picks.
+- `BaseAddress` may differ between tenants or change while the application runs: the registration is read again before a
+  request goes without the header. If it throws outside a request, the check at startup is skipped for that client.
+- For a gRPC client with client-side load balancing, pass its `dns:///` or `static:///` address itself. Every request of
+  that client then carries the tenant, whichever address it resolves to.
 - A redirect keeps the header: `HttpClient` follows it inside its primary handler with the request's headers, so a
   service that redirects to another passes the tenant id on. If a service you call may redirect where the id should
   not go, turn redirects off for the client
