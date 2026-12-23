@@ -9,8 +9,14 @@ Register one with `tenant.ValidateTenantAccess<TValidator>()`. It is created in 
 ```csharp
 public sealed class MembershipValidator(AppDbContext db) : ITenantAccessValidator<Guid>
 {
-    public async ValueTask<bool> ValidateAsync(HttpContext context, ITenantDescriptor<Guid> tenant, CancellationToken ct) =>
-        await db.Memberships.AnyAsync(m => m.UserId == context.User.FindFirstValue("sub") && m.TenantId == tenant.TenantId, ct);
+    public async ValueTask<bool> ValidateAsync(HttpContext context, ITenantDescriptor<Guid> tenant, CancellationToken ct)
+    {
+        // JWT bearer authentication maps "sub" to NameIdentifier, unless MapInboundClaims is false.
+        var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub");
+
+        return userId is not null &&
+            await db.Memberships.AnyAsync(m => m.UserId == userId && m.TenantId == tenant.TenantId, ct);
+    }
 }
 ```
 

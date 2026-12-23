@@ -174,6 +174,25 @@ internal sealed class TenantResolutionRegistration : ITenantRegistration
         TenantResolutionMiddlewareConfigurator<TKey>.Register(tenant.Services);
 }
 
+/// <summary>Requires a tenant on every endpoint that does not say otherwise.</summary>
+internal sealed class RequireTenantByDefaultRegistration : ITenantRegistration
+{
+    public static RequireTenantByDefaultRegistration Instance { get; } = new();
+
+    public void Apply<TKey>(ITenantBuilder<TKey> tenant)
+        where TKey : IEquatable<TKey>, IParsable<TKey> =>
+        tenant.ConfigureResolution(options => options.RequireTenantByDefault = true);
+}
+
+/// <summary>Adds the access validator that reads the tenants a user may use from their claims.</summary>
+internal sealed class ClaimAccessRegistration(string claimType) : ITenantRegistration
+{
+    public void Apply<TKey>(ITenantBuilder<TKey> tenant)
+        where TKey : IEquatable<TKey>, IParsable<TKey> =>
+        tenant.ValidateTenantAccess((httpContext, resolved, _) =>
+            ClaimTenantAccessValidator.ValidateAsync(httpContext, resolved, claimType));
+}
+
 /// <summary>
 /// Registers an access validator type for the builder's key type, created in each request's scope.
 /// </summary>

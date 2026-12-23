@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -108,7 +108,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             early.RefusedSignedIn = true;
         }
 
-        var required = IsTenantRequired(endpoint) || early is { RefusedSignedIn: true };
+        var required = IsTenantRequired(context, endpoint) || early is { RefusedSignedIn: true };
 
         RecordResult(endpoint, required, resolution.Result);
 
@@ -174,7 +174,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
 
         if (_options.OnResolved is { } onResolved)
         {
-            await onResolved(new TenantResolvedContext<TKey>(context, tenant)).ConfigureAwait(false);
+            await onResolved(new TenantResolvedContext<TKey> { HttpContext = context, Tenant = tenant }).ConfigureAwait(false);
         }
 
         // Without validators, any user may use the tenant.
@@ -318,7 +318,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         if (endpointWasNull && (!resolved || _resolution.HasValidators))
         {
             previous = context.Features.Get<IEndpointFeature>();
-            routed = new ReplacingEndpointFeature(previous, chosen => (resolved, IsTenantRequired(chosen)) switch
+            routed = new ReplacingEndpointFeature(previous, chosen => (resolved, IsTenantRequired(context, chosen)) switch
             {
                 (true, _) => TenantUserCheck.Guard(chosen),
                 (false, true) => RejectingEndpoint(chosen, resolution),
@@ -354,7 +354,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             context.GetEndpoint() is { } endpoint &&
             (HasTenantMetadata(endpoint) ||
              (resolution.MissedResolvers is not null &&
-              await resolution.ResolvesNowAsync<RouteValueTenantResolver>(context).ConfigureAwait(false))) &&
+              await resolution.ResolvesNowAsync(context, resolver => resolver is RouteValueTenantResolver).ConfigureAwait(false))) &&
             Interlocked.Exchange(ref _warnedBeforeRouting, 1) == 0)
         {
             TenantResolutionLog.TenantryBeforeRouting(_logger, endpoint.DisplayName ?? "(unnamed endpoint)");
@@ -364,7 +364,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             Volatile.Read(ref _warnedBeforeAuthentication) == 0 &&
             context.Features.Get<IAuthenticationFeature>() is not null &&
             context.User.Identity?.IsAuthenticated == true &&
-            await resolution.ResolvesNowAsync<ClaimTenantResolver>(context).ConfigureAwait(false) &&
+            await resolution.ResolvesNowAsync(context, resolver => resolver.RequiresUser).ConfigureAwait(false) &&
             Interlocked.Exchange(ref _warnedBeforeAuthentication, 1) == 0)
         {
             TenantResolutionLog.TenantryBeforeAuthentication(_logger, context.Request.Method, context.Request.Path);
@@ -386,8 +386,11 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         }
 
         // A cookie scheme signed out on its LogoutPath redirects to the request's ReturnUrl: the rejection replaces the
-        // status, and this the redirect's location.
-        var location = context.Response.Headers.Location;
+        // status, and this the redirect's location. It also sets the cache headers, which would tell the caller that the
+        // tenant exists: the response for an unknown tenant signs nobody out.
+        var headers = context.Response.Headers;
+        var (location, cacheControl, pragma, expires) =
+            (headers.Location, headers.CacheControl, headers.Pragma, headers.Expires);
 
         foreach (var scheme in await schemes.GetAllSchemesAsync().ConfigureAwait(false))
         {
@@ -409,7 +412,8 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             }
         }
 
-        context.Response.Headers.Location = location;
+        (headers.Location, headers.CacheControl, headers.Pragma, headers.Expires) =
+            (location, cacheControl, pragma, expires);
     }
 
     // Keeps the endpoint's metadata, so authorization and the rest of the pipeline treat the request as before.
@@ -467,40 +471,15 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         }
     }
 
-    private bool IsTenantRequired(Endpoint? endpoint)
-    {
-        if (endpoint is null)
-        {
-            return _options.RequireTenantByDefault;
-        }
+    // The default is for the endpoints a client asks for. The page an exception handler or the status code pages run for a
+    // failed request must report that failure, so it needs a tenant only if its endpoint says so.
+    private bool IsTenantRequired(HttpContext context, Endpoint? endpoint) =>
+        (endpoint is null ? null : TenantRequirement.Of(endpoint)) ??
+        (_options.RequireTenantByDefault && !IsReExecuted(context));
 
-        // An MVC action's or Razor Page's descriptor holds only the attributes on its code. In the endpoint's metadata,
-        // a convention on MapControllers() or MapRazorPages() comes after them, and would otherwise win over them. Its
-        // list is a List<object> or an array, so it is read as it is, without a wrapper for each request.
-        return (endpoint.Metadata.GetMetadata<ActionDescriptor>() is { } action
-                   ? LastRequirement(
-                       action.EndpointMetadata as IReadOnlyList<object> ?? action.EndpointMetadata.AsReadOnly())
-                   : null)
-               ?? LastRequirement(endpoint.Metadata)
-               ?? _options.RequireTenantByDefault;
-    }
-
-    // What the last RequireTenant or AllowMissingTenant in the metadata says, or null without either.
-    private static bool? LastRequirement(IReadOnlyList<object> metadata)
-    {
-        for (var i = metadata.Count - 1; i >= 0; i--)
-        {
-            switch (metadata[i])
-            {
-                case AllowMissingTenantAttribute:
-                    return false;
-                case RequireTenantAttribute:
-                    return true;
-            }
-        }
-
-        return null;
-    }
+    private static bool IsReExecuted(HttpContext context) =>
+        context.Features.Get<IExceptionHandlerFeature>() is not null ||
+        context.Features.Get<IStatusCodeReExecuteFeature>() is not null;
 
     private async Task RejectAsync(HttpContext context, TenantResolution<TKey> resolution)
     {
@@ -537,12 +516,14 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             _ => TenantRejectionReason.AccessDenied,
         };
 
-        TenantRejectedContext<TKey> rejected = new(
-            context,
-            reason,
-            statusCode,
-            resolution.Identifier,
-            resolution.Result is ResolutionResult.AccessDenied or ResolutionResult.Inactive ? resolution.Tenant : null);
+        TenantRejectedContext<TKey> rejected = new()
+        {
+            HttpContext = context,
+            Reason = reason,
+            StatusCode = statusCode,
+            Identifier = resolution.Identifier,
+            Tenant = resolution.Result is ResolutionResult.AccessDenied or ResolutionResult.Inactive ? resolution.Tenant : null,
+        };
 
         if (_options.OnRejected is { } onRejected)
         {

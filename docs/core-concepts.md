@@ -230,7 +230,8 @@ registration rules:
 
 - Every builder method returns the builder, so calls chain. Three return it without its key type:
   `UseResolver<TResolver>()`, `ValidateTenantAccess<TValidator>()` and `AddDbContextPerTenantDatabase<TContext>()`.
-  Put them last in a chain, or make each call a statement of its own:
+  After one of them, the methods whose own parameters use the key type, such as `UseStore<TStore>()`, do not compile.
+  Call those first, or make each call a statement of its own:
 
   ```csharp
   builder.Services.AddTenantry<Guid>(tenant =>
@@ -256,10 +257,10 @@ registration rules:
 host Tenantry does not cover, builds on these:
 
 - [`ITenantBuilder.Services`](api/tenantry-itenantbuilder.md) and `ITenantBuilder.Add(ITenantRegistration)`: an
-  extension method on `ITenantBuilder<TKey>` registers the integration's services inside `AddTenantry`'s lambda. An
-  extension method on the non-generic `ITenantBuilder` with a type parameter of its own, such as a context type, goes
-  through `Add`, which applies its registration with the application's key type, so callers do not repeat it
-  ([`ITenantRegistration`](api/tenantry-itenantregistration.md)).
+  extension method on `ITenantBuilder<TKey>` registers the integration's services inside `AddTenantry`'s lambda. One
+  whose parameters do not use the key type extends `TBuilder where TBuilder : ITenantBuilder` instead and returns it, so
+  it fits anywhere in a chain. It registers what needs the key through `Add`, which applies the registration with the
+  application's key type ([`ITenantRegistration`](api/tenantry-itenantregistration.md)).
 - [`ITenantContext<TKey>`](api/tenantry-itenantcontext.md): the current tenant, read on every query and save.
 - [`ITenantScopeFactory<TKey>`](api/tenantry-itenantscopefactory.md): runs work as a tenant, for jobs and messages.
 - [`ITenantLookup<TKey>`](api/tenantry-itenantlookup.md): finds a tenant through the cache `CacheTenants` adds, or

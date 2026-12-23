@@ -50,6 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TenantNotFoundException.TenantId`, not to `string`.
 - An application built from the `SecureApi` sample needs tokens with `tenant_id` claims, where the sample read `tenant`
   claims.
+- A class of your own that implements `ITenantResolver` adds `RequiresUser`: `true` if it reads `HttpContext.User`,
+  `false` otherwise ([Custom resolvers](docs/tenant-resolution.md#custom-resolvers)).
+- Remove the key type from calls that name it on a builder method that no longer has one, such as
+  `ResolveFromHeader<Guid>("X-Tenant-Id")`: it is now generic over the builder.
+- Where a controller or an override and the class it derives from say different things about needing a tenant, check that
+  the derived one is what you want: it now wins ([Access control](docs/access-control.md)).
+- Call `app.UseTenantry()` in the main pipeline if an endpoint that requires a tenant could be reached without it. That
+  endpoint now returns `500` (event 1017).
 
 ### Security
 
@@ -68,6 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ITenantResolver.RequiresUser`, for a resolver that reads the signed-in user. With `app.UseTenantResolution()`,
+  resolution waits for authentication at the first such resolver. Before, only the built-in ones could say so, and a
+  client's header won over a custom resolver that read the user.
+- `TenantResolvedContext<TKey>` and `TenantRejectedContext<TKey>` can be created, to test a handler
+  ([Testing](docs/testing.md)).
+- Log event 1017, for a request that reached an endpoint that requires a tenant without `app.UseTenantry()`.
 - `ClaimsPrincipal.SetTenantClaim(tenantId)` records the tenant a user signed in to, and removes every tenant claim the
   identity provider sent ([Cookies](docs/authentication-per-tenant.md#cookies)).
 - net11.0 builds of every library package, so the packages now target net10.0 and net11.0. The net11.0 build of
@@ -146,6 +160,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The builder methods that do not use the key type (`ResolveFrom…`, `UseResolver(…)`, `RequireTenantByDefault`,
+  `ValidateTenantAccessByClaim`, `IsolateOutputCache`, `IsolateCaches`, `CacheTenants`, `IgnoreWarnings`) return the
+  builder as the type it was called on, so they also chain after `UseResolver<T>()` and the other methods that lose the
+  key type.
+- `RequireTenantByDefault()` no longer applies to the page `UseExceptionHandler("/error")` or
+  `UseStatusCodePagesWithReExecute` runs for a failed request. That page was refused, so a server error reached the client
+  as `400 Tenant required`.
 - The packages target net10.0 and net11.0. The net8.0 and net9.0 builds are gone, and with them the EF Core 8 and 9
   code paths, the tests on Pomelo's MySQL provider (which has no EF Core 10 release), and the .NET 8 and 9 floors of
   `Microsoft.Extensions.*`, EF Core and ASP.NET Core.
@@ -204,6 +225,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `[RequireTenant]` or `[AllowMissingTenant]` on a controller, an override or a hub wins over the one on what it derives
+  from. Before, the base class's won, so an endpoint that said it required a tenant could run without one. On hubs and
+  Razor components, the attribute now also wins over `.RequireTenant()` or `.AllowMissingTenant()` where they are mapped, as on
+  controllers.
+- An endpoint with `.RequireTenant()`, or an action or page with `[RequireTenant]`, no longer runs when the request did
+  not pass `app.UseTenantry()`. It returns `500` and logs event 1017.
+- With `app.UseTenantResolution()`, the refusal of a signed-in user no longer has cache headers that a refusal for an
+  unknown tenant lacks, which showed that the tenant exists.
+- A malformed punycode `Host` header names no tenant, instead of failing the request with an exception.
+- The membership validator example reads the user id where JWT bearer authentication puts it, and refuses a caller without
+  one.
 - A client with `UseTenantry()` whose address is a service discovery name, such as `https+http://billing` with .NET
   Aspire's service defaults, sends the tenant. Before, service discovery replaced the address with the endpoint it
   resolved before Tenantry compared it with the client's, so every request went without the header and nothing was

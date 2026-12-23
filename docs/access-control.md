@@ -50,11 +50,23 @@ public class OrdersController : ControllerBase
 }
 ```
 
-Endpoint metadata overrides `RequireTenantByDefault()`. Give an endpoint one of `RequireTenant` and
-`AllowMissingTenant`: with both, the one added last wins. On controllers and Razor Pages, an attribute on the
-controller, action or page wins over `.RequireTenant()` or `.AllowMissingTenant()` on `MapControllers()` or
-`MapRazorPages()`, which applies to the actions and pages without one. So `app.MapControllers().AllowMissingTenant()`
-with `[RequireTenant]` on an action still requires a tenant for that action.
+What an endpoint says overrides `RequireTenantByDefault()`. When several places say something, the closest to the code
+wins:
+
+1. An attribute on the action, then one on the controller, Razor Page, Razor component or hub. A derived class or an
+   override wins over what it derives from.
+2. `.RequireTenant()` or `.AllowMissingTenant()` where the endpoint is mapped. With both, the one added last wins.
+
+So `app.MapControllers().AllowMissingTenant()` with `[RequireTenant]` on an action still requires a tenant for that
+action.
+
+An endpoint with `.RequireTenant()`, and an action or Razor Page with `[RequireTenant]`, does not run for a request that
+did not pass `app.UseTenantry()`, such as one in another branch of the pipeline or on an endpoint with
+`ShortCircuit()`. It gets `500`, and [event 1017](diagnostics.md#logs) says why. `RequireTenantByDefault()` cannot check
+that, so call `app.UseTenantry()` in the main pipeline, not only in a branch.
+
+`RequireTenantByDefault()` does not apply to the page that `UseExceptionHandler("/error")` or
+`UseStatusCodePagesWithReExecute` runs for a failed request, so it can report the failure without a tenant.
 
 ## Validating tenant access
 
@@ -66,8 +78,8 @@ With `app.UseTenantResolution()`, the tenant is already current during authentic
 signed-in request whose tenant they refuse then gets `403 Forbidden` on every endpoint
 ([Authentication per tenant](authentication-per-tenant.md#how-the-two-steps-work)).
 
-Once any validator is configured, a request for a tenant that does not exist gets the response of one the caller may
-not use ([Status codes](aspnetcore-integration.md#status-codes)).
+Once any validator is configured, an endpoint that requires a tenant answers a request for one that does not exist as
+it answers one the caller may not use ([Status codes](aspnetcore-integration.md#status-codes)).
 
 ### Claim-based validation
 
@@ -102,15 +114,20 @@ using Tenantry.AspNetCore;
 
 public sealed class MembershipValidator(AppDbContext db) : ITenantAccessValidator<Guid>
 {
-    public async ValueTask<bool> ValidateAsync(HttpContext http, ITenantDescriptor<Guid> tenant, CancellationToken ct) =>
-        await db.Set<Membership>().AnyAsync(
-            m => m.UserId == http.User.FindFirstValue("sub") && m.TenantId == tenant.TenantId, ct);
+    public async ValueTask<bool> ValidateAsync(HttpContext http, ITenantDescriptor<Guid> tenant, CancellationToken ct)
+    {
+        // JWT bearer authentication maps "sub" to NameIdentifier, unless MapInboundClaims is false.
+        var userId = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub");
+
+        return userId is not null &&
+            await db.Set<Membership>().AnyAsync(m => m.UserId == userId && m.TenantId == tenant.TenantId, ct);
+    }
 }
 
 public sealed class Membership
 {
     public int Id { get; set; }
-    public string? UserId { get; set; }
+    public required string UserId { get; set; }
     public Guid TenantId { get; set; }
 }
 ```
@@ -118,6 +135,9 @@ public sealed class Membership
 ```csharp
 tenant.ValidateTenantAccess<MembershipValidator>();
 ```
+
+Refuse a caller who has no user id, as above, before you query: a membership without a user, such as a pending invitation,
+would otherwise let anyone in.
 
 Like `UseResolver<T>()`, it returns the builder without its key type ([Registration](core-concepts.md#registration)).
 

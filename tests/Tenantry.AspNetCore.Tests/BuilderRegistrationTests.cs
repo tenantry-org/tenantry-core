@@ -242,6 +242,8 @@ public sealed class BuilderRegistrationTests
 
     private sealed class TestTenantResolver : ITenantResolver
     {
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
             => ValueTask.FromResult<string?>("test-tenant");
     }

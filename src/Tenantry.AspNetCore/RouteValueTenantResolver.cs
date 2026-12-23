@@ -13,6 +13,9 @@ namespace Tenantry.AspNetCore;
 public sealed class RouteValueTenantResolver(string routeValueKey = "tenant") : ITenantResolver
 {
     /// <inheritdoc />
+    public bool RequiresUser => false;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         // Trimmed, so " 42" and "42" are one identifier, and one entry in CacheTenants' cache.

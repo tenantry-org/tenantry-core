@@ -122,7 +122,9 @@ internal sealed class TenantUserCheckMvcOptions : IConfigureOptions<MvcOptions>
 
         public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
         {
-            if (await TenantUserCheck.MayRunAsync(context.HttpContext).ConfigureAwait(false))
+            // [RequireTenant] on a controller or page adds nothing to the endpoint that could check this earlier.
+            if (!TenantRequirement.RefusesWithoutTenantry(context.HttpContext) &&
+                await TenantUserCheck.MayRunAsync(context.HttpContext).ConfigureAwait(false))
             {
                 await next().ConfigureAwait(false);
             }

@@ -78,8 +78,10 @@ created in the request's service scope, so they can depend on a scoped `DbContex
 | The tenant is not active (`ValidateTenantActivity`) | `403 Forbidden`, with the access-denied response | `InactiveTenantStatusCode` |
 | The identifier names no tenant, and access validators are configured | same as access denied | `AccessDeniedStatusCode` |
 
-With access validators, a tenant that does not exist gets exactly the response of one the caller may not use. An
-authenticated user of one tenant cannot probe for others. A suspended tenant gets that response too, unless you give
+With access validators, a tenant that does not exist gets exactly the response of one the caller may not use, so on
+these endpoints a user of one tenant cannot probe for others. With `app.UseTenantResolution()`, a signed-in user can on
+an endpoint that does not require a tenant: it refuses a tenant that exists, and runs without one that does not. A
+suspended tenant gets that response too, unless you give
 `InactiveTenantStatusCode` another value, such as `402 Payment Required` for a lapsed subscription. Even then, only
 callers the access validators allow get it. Change the codes with `ConfigureResolution`:
 
@@ -145,10 +147,12 @@ endpoints and the EF Core work they do. After routing, it sees endpoint metadata
 and a custom pipeline must call `UseRouting()` before `UseTenantry()`. After authentication, the access validators and
 `ResolveFromClaim` see the user.
 
-Where `UseAuthorization()` goes depends on whether you use `UseTenantResolution()`:
+Where the other middleware goes:
 
-- Without it, put `UseTenantry()` after `UseAuthorization()` too, so an anonymous caller gets 401 rather than 403. If an
+- Without `UseTenantResolution()`, put `UseTenantry()` after `UseAuthorization()` too, so an anonymous caller gets 401 rather than 403. If an
   authorization policy needs the tenant, put it before `UseAuthorization()` instead.
+- Put `UseCors()` before `UseTenantry()`. A browser's preflight request carries no tenant header and no user, so it
+  would be refused where a tenant is required, and the browser would report a CORS error.
 - For authentication settings that differ per tenant, call `UseTenantResolution()` before `UseAuthentication()`. Then
   `UseAuthorization()` always comes after `UseTenantry()`, so no policy sees a tenant the access validators have not
   checked ([Authentication per tenant](authentication-per-tenant.md)).
@@ -194,6 +198,32 @@ Resolve the tenant from the host, a subdomain, a claim, or a route value in the 
 (`app.MapHub<ChatHub>("/{tenant}/chat")`). Do not resolve it from a header: a browser cannot set headers on a WebSocket
 or Server-Sent Events connection. Blazor Server's connection is to `/_blazor`, with no tenant in the path, so a Blazor
 Server app resolves from the host, a subdomain or a claim.
+
+> [!WARNING]
+> The current tenant does not limit who receives a message. `Clients.All`, `Clients.User` and group names cover every
+> tenant's connections.
+
+Send to a group named after the tenant, and join it as the connection opens:
+
+```csharp
+using Microsoft.AspNetCore.SignalR;
+using Tenantry;
+
+public sealed class OrdersHub(ITenantContext<Guid> tenant) : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"tenant:{tenant.RequiredTenant.TenantId}");
+        await base.OnConnectedAsync();
+    }
+
+    public Task Announce(string text) =>
+        Clients.Group($"tenant:{tenant.RequiredTenant.TenantId}").SendAsync("announced", text);
+}
+```
+
+Put the tenant's id in your own group names too. If user ids are unique only within a tenant, `Clients.User` needs an
+`IUserIdProvider` that includes the tenant's id.
 
 The middleware checks the tenant once, when the connection opens. To stop a tenant that is suspended or deleted while
 its connections are open, add Tenantry's check to your hubs, and in an app with Blazor Server to its circuits:

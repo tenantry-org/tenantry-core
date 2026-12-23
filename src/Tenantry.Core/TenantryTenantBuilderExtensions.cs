@@ -110,7 +110,7 @@ public static class TenantryTenantBuilderExtensions
     /// Caches the tenants that Tenantry's own lookups (<c>app.UseTenantry()</c> and <see cref="ITenantLookup{TKey}"/>)
     /// find in the store, for <see cref="TenantStoreCacheOptions.Duration"/> (5 minutes by default).
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="configure">Sets how long a tenant is cached, or <see langword="null"/> for the default.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -129,10 +129,10 @@ public static class TenantryTenantBuilderExtensions
     ///     .CacheTenants(o =&gt; o.Duration = TimeSpan.FromMinutes(1)));
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> CacheTenants<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder CacheTenants<TBuilder>(
+        this TBuilder builder,
         Action<TenantStoreCacheOptions>? configure = null)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
 
@@ -150,10 +150,7 @@ public static class TenantryTenantBuilderExtensions
         configure?.Invoke(options);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.Duration, TimeSpan.Zero);
 
-        services.TryAddSingleton(sp => new TenantStoreCache<TKey>(
-            sp.GetRequiredService<TenantStoreCacheOptions>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System));
-
+        builder.Add(TenantStoreCacheRegistration.Instance);
         return builder;
     }
 
@@ -347,7 +344,7 @@ public static class TenantryTenantBuilderExtensions
     /// have chosen on purpose. <see cref="TenantryWarnings"/> names the ones it accepts, and an integration registers
     /// its own with <see cref="TenantryWarnings.Register"/>.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="eventIds">The warnings' event ids.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -365,8 +362,8 @@ public static class TenantryTenantBuilderExtensions
     ///     .IgnoreWarnings(TenantryWarnings.StringTenantIdCollation));
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> IgnoreWarnings<TKey>(this ITenantBuilder<TKey> builder, params int[] eventIds)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder IgnoreWarnings<TBuilder>(this TBuilder builder, params int[] eventIds)
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(eventIds);

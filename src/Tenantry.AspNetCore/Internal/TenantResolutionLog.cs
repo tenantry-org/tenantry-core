@@ -86,6 +86,13 @@ internal static partial class TenantResolutionLog
         EventName = "TenantryDidNotRun")]
     public static partial void TenantryDidNotRun(ILogger logger, string method, string path);
 
+    [LoggerMessage(1017, LogLevel.Error,
+        "Endpoint {Endpoint} requires a tenant, but request {Method} {Path} reached it without app.UseTenantry(). It was " +
+        "not run (500). Call app.UseTenantry() where every request to it passes: not only in another branch " +
+        "(UseWhen, MapWhen), and do not short-circuit an endpoint that requires a tenant",
+        EventName = "RequiredTenantWithoutTenantry")]
+    public static partial void RequiredTenantWithoutTenantry(ILogger logger, string endpoint, string method, string path);
+
     [LoggerMessage(1013, LogLevel.Error,
         "The authorization middleware ran for request {Method} {Path} after app.UseTenantResolution() and before " +
         "app.UseTenantry(), so it saw a tenant the access validators had not checked. The request was refused (500). " +

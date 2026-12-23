@@ -6,7 +6,7 @@ namespace Tenantry.AspNetCore.Internal;
 
 /// <summary>
 /// What resolution found for a request, and the resolvers tried before the one that found it (or all, when none did)
-/// that found nothing because what they read was not there yet: a claim resolver before authentication, and a
+/// that found nothing because what they read was not there yet: one that reads the user before authentication, and a
 /// route-value resolver before routing.
 /// </summary>
 internal sealed record TenantResolution<TKey>(
@@ -19,11 +19,10 @@ internal sealed record TenantResolution<TKey>(
     /// <summary>
     /// Whether a missed resolver of this kind finds an identifier now that the pipeline has given it what it reads.
     /// </summary>
-    public async ValueTask<bool> ResolvesNowAsync<TResolver>(HttpContext context)
-        where TResolver : ITenantResolver
+    public async ValueTask<bool> ResolvesNowAsync(HttpContext context, Func<ITenantResolver, bool> kind)
     {
 #pragma warning disable S3267 // Each resolver is awaited, which Any cannot do
-        foreach (var resolver in MissedResolvers?.OfType<TResolver>() ?? [])
+        foreach (var resolver in MissedResolvers?.Where(kind) ?? [])
 #pragma warning restore S3267
         {
             if (!string.IsNullOrWhiteSpace(await resolver.ResolveAsync(context, context.RequestAborted).ConfigureAwait(false)))
@@ -39,7 +38,7 @@ internal sealed record TenantResolution<TKey>(
 /// <summary>
 /// Finds a request's tenant: the resolvers in registration order, the store lookup, the access validators, and the
 /// activity check. <c>app.UseTenantry()</c> runs all of it; <c>app.UseTenantResolution()</c>, before authentication, runs
-/// only the resolvers added before the first that needs the user (a claim or propagation header resolver), and no
+/// only the resolvers added before the first that needs the user (<see cref="ITenantResolver.RequiresUser"/>), and no
 /// access validators. When those find nothing,
 /// <c>app.UseTenantry()</c> runs every resolver again, in order, after authentication.
 /// </summary>
@@ -131,7 +130,7 @@ internal sealed class TenantRequestResolution<TKey>
             // Before authentication there is no user to read, for a claim or to trust a propagated tenant. Stop here rather
             // than skip it, so a resolver added after it never wins over it: app.UseTenantry() resolves again, in order,
             // once the user is known.
-            if (beforeAuthentication && resolver is ClaimTenantResolver or PropagationHeaderTenantResolver)
+            if (beforeAuthentication && resolver.RequiresUser)
             {
                 break;
             }
@@ -180,10 +179,10 @@ internal sealed class TenantRequestResolution<TKey>
         return new(ResolutionResult.Resolved, identifier, tenant, missedResolvers);
     }
 
-    // The authentication middleware has not run yet, so a claim resolver could not see the request's user, or routing
+    // The authentication middleware has not run yet, so a resolver that reads the user saw none, or routing
     // has not, so a route-value resolver could not see its route values.
     private static bool RanTooEarly(ITenantResolver resolver, HttpContext context) =>
-        (resolver is ClaimTenantResolver && context.Features.Get<IAuthenticationFeature>() is null) ||
+        (resolver.RequiresUser && context.Features.Get<IAuthenticationFeature>() is null) ||
         (resolver is RouteValueTenantResolver && context.GetEndpoint() is null);
 }
 

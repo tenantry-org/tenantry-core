@@ -46,6 +46,9 @@ public sealed class HostTenantResolver : ITenantResolver
     }
 
     /// <inheritdoc />
+    public bool RequiresUser => false;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         var host = HostNames.Of(context);
@@ -75,10 +78,20 @@ internal static class HostNames
 {
     private static readonly IdnMapping Idn = new();
 
-    // Null for no host, or for an IP address.
+    // Null for no host, an IP address, or a name that is not valid.
     public static string? Of(HttpContext context)
     {
-        var host = Normalize(context.Request.Host.Host);
+        string? host;
+
+        try
+        {
+            host = Normalize(context.Request.Host.Host);
+        }
+        catch (ArgumentException)
+        {
+            // ASP.NET Core decodes the header's punycode as it is read. A client can send one that does not decode.
+            return null;
+        }
 
         return host is null || IPAddress.TryParse(host, out _) ? null : host;
     }

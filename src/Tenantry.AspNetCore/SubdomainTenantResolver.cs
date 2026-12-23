@@ -46,6 +46,9 @@ public sealed class SubdomainTenantResolver : ITenantResolver
     }
 
     /// <inheritdoc />
+    public bool RequiresUser => false;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         var subdomain = Subdomain(HostNames.Of(context));

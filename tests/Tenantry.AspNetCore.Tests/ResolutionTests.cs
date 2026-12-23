@@ -934,6 +934,8 @@ public sealed class ResolutionTests
         // shared resolver as an instance.
         public Task Disposed => _disposed.Task;
 
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>("acme");
 
@@ -942,6 +944,8 @@ public sealed class ResolutionTests
 
     private sealed class ScopedResolver(RequestServices services) : ITenantResolver
     {
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
         {
             context.Items["resolver"] = services;

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Collections.Concurrent;
 
 namespace Tenantry.Internal;
@@ -194,4 +196,16 @@ internal sealed class TenantInvalidator<TKey>(TenantStoreCache<TKey>? cache, Ten
         cache?.RemoveAll();
         return handlers.InvalidateAllAsync(broadcast, cancellationToken);
     }
+}
+
+/// <summary>Registers the tenant store's cache for the builder's key type.</summary>
+internal sealed class TenantStoreCacheRegistration : ITenantRegistration
+{
+    public static TenantStoreCacheRegistration Instance { get; } = new();
+
+    public void Apply<TKey>(ITenantBuilder<TKey> tenant)
+        where TKey : IEquatable<TKey>, IParsable<TKey> =>
+        tenant.Services.TryAddSingleton(sp => new TenantStoreCache<TKey>(
+            sp.GetRequiredService<TenantStoreCacheOptions>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
 }

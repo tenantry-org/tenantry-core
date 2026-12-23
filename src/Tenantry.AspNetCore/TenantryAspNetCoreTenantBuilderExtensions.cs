@@ -18,12 +18,12 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Resolves the tenant from the specified HTTP request header.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="headerName">The name of the header that carries the tenant identifier, such as <c>X-Tenant-Id</c>.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> ResolveFromHeader<TKey>(this ITenantBuilder<TKey> builder, string headerName)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder ResolveFromHeader<TBuilder>(this TBuilder builder, string headerName)
+        where TBuilder : ITenantBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(headerName);
 
@@ -34,14 +34,14 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// Resolves the tenant from the subdomain of the request host, as <see cref="SubdomainTenantResolver"/>
     /// describes.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="configure">Sets the base domains and the subdomains that are not tenants (<c>www</c> by default), or <see langword="null"/> for the defaults.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> ResolveFromSubdomain<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ResolveFromSubdomain<TBuilder>(
+        this TBuilder builder,
         Action<SubdomainTenantResolverOptions>? configure = null)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         SubdomainTenantResolverOptions options = new();
         configure?.Invoke(options);
@@ -54,7 +54,7 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// their own, as <see cref="HostTenantResolver"/> describes. Your tenant store's
     /// <see cref="ITenantStore{TKey}.FindByIdentifierAsync"/> maps the host name to a tenant.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="configure">Sets the domains whose hosts are not tenants (<c>localhost</c> by default), or <see langword="null"/> for the defaults.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -69,10 +69,10 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     ///     .ResolveFromHost(o =&gt; o.ExcludedDomains.Add("example.com"));   // app.acme.com
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> ResolveFromHost<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ResolveFromHost<TBuilder>(
+        this TBuilder builder,
         Action<HostTenantResolverOptions>? configure = null)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         HostTenantResolverOptions options = new();
         configure?.Invoke(options);
@@ -83,14 +83,14 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Resolves the tenant from a route value.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="routeValueKey">The name of the route value that carries the tenant identifier, as in <c>/api/{tenant}/orders</c>.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> ResolveFromRouteValue<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ResolveFromRouteValue<TBuilder>(
+        this TBuilder builder,
         string routeValueKey = "tenant")
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(routeValueKey);
 
@@ -105,12 +105,12 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// here, and the next resolver runs. A tenant listed twice, such as by two identities that both carry the claim,
     /// counts once.
     /// </remarks>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="claimType">The type of the claim that carries the tenant identifier.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> ResolveFromClaim<TKey>(this ITenantBuilder<TKey> builder, string claimType = "tenant_id")
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder ResolveFromClaim<TBuilder>(this TBuilder builder, string claimType = "tenant_id")
+        where TBuilder : ITenantBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(claimType);
 
@@ -141,7 +141,7 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// added, that finds a value wins.
     /// </para>
     /// </remarks>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="isTrustedCaller">
     /// Whether the request's caller may name the tenant: for example, whether its token carries a scope that only your
@@ -155,9 +155,9 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     ///     .UseStore&lt;AppTenantStore&gt;());
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> ResolveFromPropagationHeader<TKey>(
-        this ITenantBuilder<TKey> builder, Func<HttpContext, bool> isTrustedCaller)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder ResolveFromPropagationHeader<TBuilder>(
+        this TBuilder builder, Func<HttpContext, bool> isTrustedCaller)
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(isTrustedCaller);
         return builder.UseResolver(new PropagationHeaderTenantResolver(isTrustedCaller));
@@ -175,7 +175,7 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// other order, or a branch without it) is not cached, and a warning says so once. Endpoints still opt in to output
     /// caching themselves (<c>CacheOutput()</c>, <c>[OutputCache]</c>).
     /// </remarks>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
     /// <example>
@@ -190,14 +190,12 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// app.UseOutputCache();
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> IsolateOutputCache<TKey>(this ITenantBuilder<TKey> builder)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder IsolateOutputCache<TBuilder>(this TBuilder builder)
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
 
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<OutputCacheOptions>, TenantOutputCacheSetup<TKey>>());
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantInvalidationHandler<TKey>, TenantOutputCacheInvalidation<TKey>>());
-
+        builder.Add(TenantOutputCacheRegistration.Instance);
         return builder;
     }
 
@@ -240,7 +238,7 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Resolves the tenant from a query string parameter.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="parameterName">The name of the query string parameter that carries the tenant identifier.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -248,10 +246,10 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// For local development and tests only. Do not use it in production: query string parameters are logged by
     /// servers, proxies and analytics, and any caller can set them.
     /// </remarks>
-    public static ITenantBuilder<TKey> ResolveFromQueryString<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ResolveFromQueryString<TBuilder>(
+        this TBuilder builder,
         string parameterName = "tenantId")
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(parameterName);
 
@@ -282,17 +280,17 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Registers a custom <see cref="ITenantResolver"/> instance.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="resolver">The resolver to use for every request.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> UseResolver<TKey>(this ITenantBuilder<TKey> builder, ITenantResolver resolver)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder UseResolver<TBuilder>(this TBuilder builder, ITenantResolver resolver)
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(resolver);
 
-        TenantResolutionMiddlewareConfigurator<TKey>.Register(builder.Services);
+        builder.Add(TenantResolutionRegistration.Instance);
         builder.Services.AddSingleton(resolver);
         return builder;
     }
@@ -300,7 +298,7 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Registers a custom <see cref="ITenantResolver"/> created by a factory.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="factory">Creates the resolver from the request's services.</param>
     /// <remarks>
@@ -309,15 +307,15 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// resolver: pass an instance instead for a resolver created once and used for every request.
     /// </remarks>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> UseResolver<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder UseResolver<TBuilder>(
+        this TBuilder builder,
         Func<IServiceProvider, ITenantResolver> factory)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(factory);
 
-        TenantResolutionMiddlewareConfigurator<TKey>.Register(builder.Services);
+        builder.Add(TenantResolutionRegistration.Instance);
         builder.Services.AddScoped(factory);
         return builder;
     }
@@ -325,12 +323,17 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// <summary>
     /// Requires a tenant on every endpoint that does not allow a missing one with <c>AllowMissingTenant()</c>.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> RequireTenantByDefault<TKey>(this ITenantBuilder<TKey> builder)
-        where TKey : IEquatable<TKey>, IParsable<TKey> =>
-        builder.ConfigureResolution(options => options.RequireTenantByDefault = true);
+    public static TBuilder RequireTenantByDefault<TBuilder>(this TBuilder builder)
+        where TBuilder : ITenantBuilder
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Add(RequireTenantByDefaultRegistration.Instance);
+        return builder;
+    }
 
     /// <summary>
     /// Configures how requests are treated: whether they need a tenant, the status code of each rejection, and the
@@ -359,22 +362,23 @@ public static class TenantryAspNetCoreTenantBuilderExtensions
     /// </summary>
     /// <remarks>
     /// The request passes when any claim of the type matches. Each value, or each string or number in a JSON array
-    /// (<c>["acme","globex"]</c>, or <c>[1,2]</c> for numeric keys), is parsed as <typeparamref name="TKey"/> with the
+    /// (<c>["acme","globex"]</c>, or <c>[1,2]</c> for numeric keys), is parsed as the tenant key type with the
     /// invariant culture (<see cref="TenantIds.TryParse{TKey}"/>) and compared with the resolved tenant's id, so the
     /// claims list tenant ids, not other identifiers such as slugs. Call <c>app.UseTenantry()</c> after
     /// <c>app.UseAuthentication()</c>, so the user is known.
     /// </remarks>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="claimType">The type of the claims that list the tenant identifiers the principal may use. A request for any other tenant is refused.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
-    public static ITenantBuilder<TKey> ValidateTenantAccessByClaim<TKey>(this ITenantBuilder<TKey> builder, string claimType)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder ValidateTenantAccessByClaim<TBuilder>(this TBuilder builder, string claimType)
+        where TBuilder : ITenantBuilder
     {
+        ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(claimType);
 
-        return builder.ValidateTenantAccess((httpContext, tenant, _) =>
-            ClaimTenantAccessValidator.ValidateAsync(httpContext, tenant, claimType));
+        builder.Add(new ClaimAccessRegistration(claimType));
+        return builder;
     }
 
     /// <summary>

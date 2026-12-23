@@ -127,11 +127,13 @@ If no resolver returns an identifier, the request proceeds without a tenant unle
 
 Implement `ITenantResolver` for another source, such as a cookie or a gRPC metadata entry. Return the identifier as
 the request carries it, or `null` (or an empty string) when it carries none. Return only the identifier, not the
-tenant: the store looks it up.
+tenant: the store looks it up. `RequiresUser` says whether the resolver reads `HttpContext.User`
+([With `UseTenantResolution()`](#with-usetenantresolution)).
 
 ```csharp no-compile
 public interface ITenantResolver
 {
+    bool RequiresUser { get; }
     ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken ct = default);
 }
 ```
@@ -141,6 +143,8 @@ using Tenantry.AspNetCore;
 
 public sealed class CookieTenantResolver : ITenantResolver
 {
+    public bool RequiresUser => false; // it reads a cookie, not the signed-in user
+
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken ct = default)
     {
         var value = context.Request.Cookies["tenant"];
@@ -162,8 +166,6 @@ tenant.UseResolver<CookieTenantResolver>();                          // created 
 - The request's scope disposes a resolver the factory returns, so return a new one. An instance is used for every
   request.
 - `UseResolver<TResolver>()` returns the builder without its key type ([Registration](core-concepts.md#registration)).
-- With `app.UseTenantResolution()`, add a resolver that reads `HttpContext.User` last, or use `ResolveFromClaim`
-  instead ([Details](#with-usetenantresolution)).
 
 An identifier the store does not know is rejected on an endpoint that requires a tenant: `404`, or `403` when access
 validators are configured ([Status codes](aspnetcore-integration.md#status-codes)).
@@ -196,13 +198,35 @@ Without it, the default parses the identifier as the key type and looks it up by
 itself (a `string` slug as the id) needs nothing more. To serve every request without a database
 round trip, cache the lookups with [`CacheTenants`](tenant-stores.md#caching).
 
+## Behind a proxy
+
+If a proxy replaces the `Host` header and sends the original as `X-Forwarded-Host`, the host resolvers see the proxy's
+name. Restore the original before `app.UseTenantry()` and `app.UseTenantResolution()`:
+
+```csharp
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    options.KnownProxies.Add(IPAddress.Parse("10.0.0.100")); // your proxy, and only it
+});
+
+app.UseForwardedHeaders(); // first
+```
+
+The forwarded host then chooses the tenant. Name your proxies in `KnownProxies` or `KnownIPNetworks`. If you clear both
+lists, any client can send the header.
+
 ## Details
 
 ### With `UseTenantResolution()`
 
-`app.UseTenantResolution()` first runs the resolvers before authentication, up to the first `ResolveFromClaim` or
-`ResolveFromPropagationHeader`. A custom resolver that reads `HttpContext.User` finds nothing there, and a later
-resolver's identifier is used. `app.UseTenantry()` runs them all again after authentication only when none returned
+`app.UseTenantResolution()` first runs the resolvers before authentication, up to the first that reads the user:
+`ResolveFromClaim`, `ResolveFromPropagationHeader`, or one of yours whose `RequiresUser` is `true`. So a header after
+it never wins over the user's own tenant. A resolver that wraps another returns the other's `RequiresUser`.
+`app.UseTenantry()` runs them all again after authentication only when none returned
 one ([How the two steps work](authentication-per-tenant.md#how-the-two-steps-work)).
 
 ### International domain names

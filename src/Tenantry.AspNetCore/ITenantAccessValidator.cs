@@ -18,8 +18,14 @@ namespace Tenantry.AspNetCore;
 /// <code>
 /// public sealed class MembershipValidator(AppDbContext db) : ITenantAccessValidator&lt;Guid&gt;
 /// {
-///     public async ValueTask&lt;bool&gt; ValidateAsync(HttpContext context, ITenantDescriptor&lt;Guid&gt; tenant, CancellationToken ct) =&gt;
-///         await db.Memberships.AnyAsync(m =&gt; m.UserId == context.User.FindFirstValue("sub") &amp;&amp; m.TenantId == tenant.TenantId, ct);
+///     public async ValueTask&lt;bool&gt; ValidateAsync(HttpContext context, ITenantDescriptor&lt;Guid&gt; tenant, CancellationToken ct)
+///     {
+///         // JWT bearer authentication maps "sub" to NameIdentifier, unless MapInboundClaims is false.
+///         var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub");
+///
+///         return userId is not null &amp;&amp;
+///             await db.Memberships.AnyAsync(m =&gt; m.UserId == userId &amp;&amp; m.TenantId == tenant.TenantId, ct);
+///     }
 /// }
 /// </code>
 /// </example>

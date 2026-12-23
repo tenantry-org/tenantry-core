@@ -19,7 +19,7 @@ public sealed class TenantResolvedContext<TKey> where TKey : IEquatable<TKey>, I
 The request.
 
 ```csharp
-public HttpContext HttpContext { get; }
+public required HttpContext HttpContext { get; init; }
 ```
 
 Value: `HttpContext`
@@ -29,7 +29,7 @@ Value: `HttpContext`
 The request's tenant, now current.
 
 ```csharp
-public ITenantDescriptor<TKey> Tenant { get; }
+public required ITenantDescriptor<TKey> Tenant { get; init; }
 ```
 
 Value: [`ITenantDescriptor<TKey>`](tenantry-itenantdescriptor-1.md)

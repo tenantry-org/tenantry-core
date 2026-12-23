@@ -216,6 +216,22 @@ synchronous call cannot ([Database per tenant](efcore-integration.md#database-pe
 - The claim value names no tenant. `ValidateTenantAccessByClaim` compares tenant ids. A resolved claim is looked up like
   any identifier, so a non-GUID string for a `Guid` key names no tenant.
 
+## Browser calls fail with a CORS error where a tenant is required
+
+`app.UseTenantry()` refused the preflight request, which carries no tenant. Call `app.UseCors()` before it
+([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)).
+
+## Subdomain or host resolution finds no tenant behind a proxy
+
+The proxy replaced the `Host` header. Restore it with `app.UseForwardedHeaders()`, from your proxy only
+([Behind a proxy](tenant-resolution.md#behind-a-proxy)).
+
+## An endpoint that requires a tenant returns `500` (event 1017)
+
+The request did not pass `app.UseTenantry()`: it is only in another branch (`UseWhen`, `MapWhen`), or the endpoint has
+`ShortCircuit()`. Call `app.UseTenantry()` in the main pipeline, and do not short-circuit an endpoint that requires a
+tenant.
+
 ## `AllowMissingTenant()` has no effect
 
 The middleware ran before routing chose the endpoint, so `RequireTenantByDefault()` applied
