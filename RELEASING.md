@@ -2,7 +2,7 @@
 
 Every release is a `vX.Y.Z` tag, release candidates (`vX.Y.Z-rc.1`) included, on the head of its own branch,
 `release/X.Y`, on a commit of the branch's own; never on a commit `master` contains, or on another minor's branch.
-`master` never releases a stable version: each push to it publishes a prerelease instead
+`master` never releases a stable version: a push that changes the packages publishes a prerelease instead
 ([Prereleases from master](#prereleases-from-master)). Changes land on `master`, and a release branch takes only what
 its releases need, cherry-picked from `master`. The release workflow (`.github/workflows/release.yml`) does the rest.
 Only the maintainer can push `v*` tags.
@@ -211,16 +211,29 @@ immutable release's files cannot be added to or replaced once it is published.
 
 ## Prereleases from master
 
-Each push to `master` publishes its packages to NuGet.org as a prerelease, without approval, once that run's Build &
-Test jobs (`build-test.yml`) and Windows build have passed. The `prerelease` job in `.github/workflows/ci.yml` pushes
-the packages, with their symbol packages, that the Build & Test job built and checked.
+A push to `master` that changes the packages, or a file Tenantry.Pro copies, publishes the packages to NuGet.org as a
+prerelease, without approval, once that run's Build & Test jobs (`build-test.yml`) and Windows build have passed. The
+`prerelease` job in `.github/workflows/ci.yml` pushes the packages, with their symbol packages, that the Build & Test
+job built and checked.
+
+Any other push, such as one to the docs, tests, samples or workflows, publishes nothing, and the job says so in a
+notice. `scripts/prerelease-changes.sh` decides, by the files changed since the commit of the newest prerelease every
+package has, so what a failed run did not publish counts with the next push. These count:
+
+- everything in `src/` and `analyzers/`, XML docs included;
+- `Directory.Build.props`, `Directory.Build.targets` and `Directory.Packages.props`, whatever changed in them;
+- the packages' README (`eng/package-readme.md`) and `LICENSE`;
+- the files `eng/common/shared-files.txt` lists, which Tenantry.Pro takes only from a prerelease.
+
+A file elsewhere that starts to reach a package has to be added to that script.
+
 A version is `X.Y.0-alpha.0.N`, such as `0.8.0-alpha.0.126`. `X.Y` is `MinVerMinimumMajorMinor`, the minor `master`
-works towards, and `N` is MinVer's count of the commits since `master`'s nearest release tag, `v0.6.0`. Release tags
-are never on `master`'s history, so that tag stays the nearest and `N` grows with every push: each push publishes a
-higher version than the one before, and every one sorts below its minor's release candidates and release. There is no
-GitHub release, attestation or SBOM for a prerelease, and the templates package is not published: the job deletes it
-from the downloaded packages before its checks and the push, since NuGet.org's policy for the `prerelease` environment
-names the six library packages ([Repository settings](#repository-settings)).
+works towards, and `N` is MinVer's count of the commits since `master`'s nearest release tag, `v0.6.0`. Release tags are
+never on `master`'s history, so that tag stays the nearest and `N` grows with every push, published or not: each
+prerelease is a higher version than the one before, with gaps, and sorts below its minor's release candidates and
+release. There is no GitHub release, attestation or SBOM for a prerelease, and the templates package is not published:
+the job deletes it from the downloaded packages before its checks and the push, since NuGet.org's policy for the
+`prerelease` environment names the six library packages ([Repository settings](#repository-settings)).
 
 Prereleases exist so Tenantry.Pro can build against `master` from a clean clone, and for early testers. They carry no
 support or compatibility promise: the next one can change or remove any API, and security fixes are made only for the
@@ -235,8 +248,8 @@ history, or that a later push's run reached the job first, in which case the new
 doing. It checks the version on NuGet.org with `scripts/check-unpublished.sh`. When every package has it already, the
 job checks that the published `Tenantry.Core` was built from the same commit: if so, the run is a rerun and skips the
 push with a notice; if not, it fails. A version only some packages have fails the job, since a published package cannot
-be replaced: unlist those packages, and the next push to `master` publishes the next version. Runs publish one at a
-time, in the order they reach the job, and none is cancelled.
+be replaced: unlist those packages, and the next push to `master`, whatever it changes, publishes the next version. Runs
+publish one at a time, in the order they reach the job, and none is cancelled.
 
 A rerun in the few minutes NuGet.org takes to index a push finds the version unpublished and fails as a duplicate.
 Nothing needs doing; a rerun after that skips. A run that fails part way through the push can leave every package
@@ -301,8 +314,8 @@ prerelease leaves Pro's CI red until its pin moves, and the `tenantry-core-prere
 `update-core-pin.yml` with the version just published. If the job fails, rerun it, or leave the pin to Pro's Monday run.
 
 `dependabot-merge.yml` merges Dependabot's minor and patch updates once their checks pass
-([CONTRIBUTING.md](CONTRIBUTING.md#dependency-updates)). Each merge publishes a prerelease, as any push to `master`
-does.
+([CONTRIBUTING.md](CONTRIBUTING.md#dependency-updates)). A merge publishes a prerelease only as any push to `master`
+does ([Prereleases from master](#prereleases-from-master)).
 
 Both act as the `tenantry-automation` GitHub App, which `tenantry-org` owns and which is installed on
 `tenantry-core` and `tenantry-pro` only. No key is stored: the app trusts the job's GitHub OIDC token
