@@ -47,7 +47,7 @@ public sealed class NonRelationalProviderTests
     public async Task EntitiesWhoseNamesWouldShareATable_AreNotChecked_AsTheProviderHasNone()
     {
         // The in-memory provider names a type's "table" after its class, so these two would seem to share one.
-        await using var db = new SameNameContext(new DbContextOptionsBuilder<SameNameContext>()
+        await using var db = new SameNameContext(TestDbOptions.For<SameNameContext>()
             .UseInMemoryDatabase(_database)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant.As("acme")))
             .UseTenantry()
@@ -90,14 +90,14 @@ public sealed class NonRelationalProviderTests
     }
 
     private OrdersContext CreateOrders(TestTenantContext tenant) =>
-        new(new DbContextOptionsBuilder<OrdersContext>()
+        new(TestDbOptions.For<OrdersContext>()
             .UseInMemoryDatabase(_database)
             .UseApplicationServiceProvider(DbContextFactory.Services(tenant))
             .UseTenantry()
             .Options);
 
     private NotesContext Create(TestTenantContext tenant) =>
-        new(new DbContextOptionsBuilder<NotesContext>()
+        new(TestDbOptions.For<NotesContext>()
             .UseInMemoryDatabase(_database)
             .UseApplicationServiceProvider(DbContextFactory.Services(tenant))
             .UseTenantry()

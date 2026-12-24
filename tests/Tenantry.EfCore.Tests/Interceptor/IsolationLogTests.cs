@@ -84,7 +84,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
             new EfCoreIsolationOptions { OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Warn },
             collection => collection.AddLogging(logging => logging.AddProvider(_logs)));
 
-        var options = new DbContextOptionsBuilder<UnmarkedContext>()
+        var options = TestDbOptions.For<UnmarkedContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry()
@@ -115,7 +115,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         // SQLite's default collation, BINARY, compares ids exactly. The context type is this test's own, so its model is
         // built here.
         _tenant.As("acme");
-        await using SqliteOrdersContext db = new(new DbContextOptionsBuilder<SqliteOrdersContext>()
+        await using SqliteOrdersContext db = new(TestDbOptions.For<SqliteOrdersContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(
                 _tenant, configure: collection => collection.AddLogging(logging => logging.AddProvider(_logs))))
@@ -192,7 +192,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
             collection.AddLogging(logging => logging.AddProvider(_logs));
         });
         // Not cached across tests, so each builds the model and logs for it.
-        var options = new DbContextOptionsBuilder<TContext>()
+        var options = TestDbOptions.For<TContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .EnableServiceProviderCaching(false)
@@ -216,7 +216,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
             _tenant,
             isolation,
             collection => collection.AddLogging(logging => logging.AddProvider(_logs)));
-        TestDbContext db = new(new DbContextOptionsBuilder<TestDbContext>()
+        TestDbContext db = new(TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry()

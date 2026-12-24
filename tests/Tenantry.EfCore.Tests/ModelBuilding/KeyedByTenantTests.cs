@@ -81,7 +81,7 @@ public sealed class KeyedByTenantTests : IDisposable
 
     private DbContextOptions<TContext> Options<TContext>()
         where TContext : DbContext =>
-        new DbContextOptionsBuilder<TContext>()
+        TestDbOptions.For<TContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant))
             .UseTenantry()

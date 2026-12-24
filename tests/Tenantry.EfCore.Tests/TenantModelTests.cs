@@ -52,7 +52,7 @@ public sealed class TenantModelTests : IDisposable
     public async Task AGuard_ChecksTheContextBeforeItQueriesOrSaves()
     {
         RefusingGuard guard = new();
-        var options = new DbContextOptionsBuilder<TestDbContext>()
+        var options = TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(TestTenantContext.For("acme")))
             .UseTenantry()
@@ -76,7 +76,7 @@ public sealed class TenantModelTests : IDisposable
     public async Task ASaveAGuardRefuses_LeavesItsNewEntitiesUnstamped_ThoughTheGuardWasAddedAfterTenantry()
     {
         RefusingGuard guard = new();
-        var options = new DbContextOptionsBuilder<TestDbContext>()
+        var options = TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(TestTenantContext.For("acme")))
             .UseTenantry()

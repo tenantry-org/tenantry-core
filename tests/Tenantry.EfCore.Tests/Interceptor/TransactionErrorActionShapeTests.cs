@@ -38,7 +38,7 @@ public sealed class TransactionErrorActionShapeTests : IDisposable
     public async Task AFailedOperation_HasTheNameOfThisEfCoreVersion(Operation operation, bool sync)
     {
         FailingTransactions failing = new(operation);
-        await using PlainContext db = new(new DbContextOptionsBuilder<PlainContext>().UseSqlite(_connection).AddInterceptors(failing).Options);
+        await using PlainContext db = new(TestDbOptions.For<PlainContext>().UseSqlite(_connection).AddInterceptors(failing).Options);
         await using var transaction = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
 
         await FailAsync(transaction, operation, sync);
