@@ -59,12 +59,12 @@ internal sealed class TenantDatabaseContexts<
             _activator = ActivatorUtilities.CreateFactory<TContext>([typeof(DbContextOptions<TContext>)]);
         }
 
-        _databases = new RecentlyUsed<Database>(contexts.MaxCachedDatabases, connectionString => Create(OptionsFor(connectionString)));
-        _unconnected = new Lazy<Database>(() => Create(_options));
+        _databases = new RecentlyUsed<Database>(contexts.MaxCachedDatabases, connectionString => DatabaseWith(OptionsFor(connectionString)));
+        _unconnected = new Lazy<Database>(() => DatabaseWith(_options));
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This constructor carries the annotation.")]
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "This constructor carries the annotation.")]
-        Database Create(DbContextOptions<TContext> options) =>
+        Database DatabaseWith(DbContextOptions<TContext> options) =>
             new(options, _contexts.Pooled ? new PooledDbContextFactory<TContext>(options, _contexts.PoolSize) : null);
     }
 

@@ -1,5 +1,7 @@
 using System.Security.Claims;
 
+// Beside ITenantContext, which code that signs a user in already uses.
+// ReSharper disable once CheckNamespace
 namespace Tenantry;
 
 /// <summary>

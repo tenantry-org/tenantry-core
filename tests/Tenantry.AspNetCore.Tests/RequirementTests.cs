@@ -2,16 +2,11 @@ using System.Net;
 using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Endpoints;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace Tenantry.AspNetCore.Tests;
 
@@ -149,7 +144,8 @@ public sealed class RequirementTests
 
         foreach (var tenant in new[] { "acme", "no-such-tenant" })
         {
-            using HttpRequestMessage request = new(HttpMethod.Get, "/needs") { Headers = { { "X-Tenant-Id", tenant } } };
+            using HttpRequestMessage request = new(HttpMethod.Get, "/needs");
+            request.Headers.Add("X-Tenant-Id", tenant);
             using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
             seen.Add($"{(int)response.StatusCode}\n{response.Headers}\n{response.Content.Headers}");
         }
@@ -194,7 +190,8 @@ public sealed class RequirementTests
             validated ? tenant => tenant.ValidateTenantAccess((_, _) => false) : null,
             endpoints: a => a.MapPost("/orders.Orders/Get", () => "ran").RequireTenant());
         using var client = app.GetTestClient();
-        using HttpRequestMessage request = new(HttpMethod.Post, "/orders.Orders/Get") { Content = new ByteArrayContent([]) };
+        using HttpRequestMessage request = new(HttpMethod.Post, "/orders.Orders/Get");
+        request.Content = new ByteArrayContent([]);
         request.Content.Headers.ContentType = new("application/grpc");
         if (tenantId is not null)
             request.Headers.Add("X-Tenant-Id", tenantId);

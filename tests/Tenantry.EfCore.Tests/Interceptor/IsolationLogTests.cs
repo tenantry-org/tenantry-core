@@ -37,7 +37,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         await db.Invoking(d => d.SaveChangesAsync()).Should().ThrowAsync<TenantIsolationViolationException>();
 
         var entry = _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2001).Subject;
-        entry.Category.Should().Be("Tenantry.EfCore");
+        entry.LoggerName.Should().Be("Tenantry.EfCore");
         entry.Level.Should().Be(LogLevel.Error);
         entry.EventId.Name.Should().Be("TenantIsolationViolation");
         entry.Message.Should().Contain("'acme'").And.Contain("'globex'");
@@ -57,7 +57,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2002)
-            .Which.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+            .Which.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         await db.Invoking(d => d.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
 
         _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2003)
-            .Which.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+            .Which.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         var entries = _logs.Entries.Where(e => e.EventId.Id == 2006).ToList();
         entries.Should().HaveCount(models.Count);
         var entry = entries[0];
-        entry.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+        entry.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
         entry.EventId.Name.Should().Be("UnmarkedEntityTypes");
         entry.Message.Should().Contain("Invoice").And.Contain("UnmarkedContext");
     }
@@ -133,7 +133,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         await UseModelAsync<ShopContext>();
 
         var entry = _logs.Entries.Where(e => e.EventId.Id == 2009).Should().ContainSingle().Subject;
-        entry.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+        entry.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
         entry.EventId.Name.Should().Be("DependentsNotIsolated");
         entry.Message.Should().Contain("ShopContext").And.Contain("ProductNote")
             .And.NotContain("Category,").And.NotContain("Rating", "it is marked as shared").And.NotContain("Audit", "its key is optional");
@@ -145,7 +145,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         await UseModelAsync<ShopContext>();
 
         var entry = _logs.Entries.Where(e => e.EventId.Id == 2010).Should().ContainSingle().Subject;
-        entry.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+        entry.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
         entry.EventId.Name.Should().Be("SharedRowCascade");
         entry.Message.Should().Contain("Product (with Category)").And.Contain("ProductLabel").And.Contain("(with Label)")
             .And.NotContain("Supplier", "it is configured with Restrict").And.NotContain("Company", "its key is TenantId");
@@ -329,7 +329,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
         {
         }
 
-        public sealed record Entry(string Category, EventId EventId, LogLevel Level, string Message);
+        public sealed record Entry(string LoggerName, EventId EventId, LogLevel Level, string Message);
 
         private sealed class Logger(Recorder recorder, string category) : ILogger
         {

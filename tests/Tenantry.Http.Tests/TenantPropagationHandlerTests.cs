@@ -183,6 +183,7 @@ public sealed class TenantPropagationHandlerTests
         ServiceProvider? services = null;
         var (provider, recorder) = Build<string>(client =>
         {
+            // ReSharper disable once AccessToModifiedClosure
             var tenant = services!.GetRequiredService<ITenantContext<string>>().CurrentTenantId;
             client.BaseAddress = new Uri($"https://{tenant ?? "none"}.billing.internal");
         });

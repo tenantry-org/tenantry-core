@@ -332,12 +332,15 @@ public sealed class BulkAndRawWriteBoundaryTests : IDisposable
         db.Add(new Indexed { Id = 1 });
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
+        // Each runs before db is disposed.
+        // ReSharper disable AccessToDisposedClosure
         Func<Task<int>> update = (property, captured) switch
         {
             (_, true) => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e[property], "globex")),
             ("TenantId", _) => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e["TenantId"], "globex")),
             _ => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e["Note"], "globex")),
         };
+        // ReSharper restore AccessToDisposedClosure
 
         if (property == "TenantId")
         {
