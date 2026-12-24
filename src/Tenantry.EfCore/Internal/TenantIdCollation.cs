@@ -17,16 +17,13 @@ namespace Tenantry.EfCore.Internal;
 /// </remarks>
 internal static class TenantIdCollation
 {
-    // DatabaseFacade.ProviderName of SQL Server's provider, Pomelo's for MySQL, and Oracle's.
-    private const string OracleMySql = "MySql.EntityFrameworkCore";
-
+    // DatabaseFacade.ProviderName of SQL Server's provider, Pomelo's for MySQL and its fork by Microting.
     private static readonly string[] CaseInsensitiveByDefault =
-        ["Microsoft.EntityFrameworkCore.SqlServer", "Pomelo.EntityFrameworkCore.MySql", OracleMySql];
-
-    // EF Core's UseCollation on a model, column or (Pomelo's) table. Oracle's provider does not apply it: only its own
-    // ForMySQLHasCollation, on a column or table.
-    private static readonly string[] RelationalCollation = [RelationalAnnotationNames.Collation];
-    private static readonly string[] OracleCollation = ["MySQL:Collation"];
+    [
+        "Microsoft.EntityFrameworkCore.SqlServer",
+        "Pomelo.EntityFrameworkCore.MySql",
+        "Microting.EntityFrameworkCore.MySql",
+    ];
 
     /// <param name="model">The model being built, whose tenant key type is <c>string</c>.</param>
     /// <param name="context">The context the model is built for.</param>
@@ -35,12 +32,9 @@ internal static class TenantIdCollation
     /// </param>
     public static void WarnIfCaseInsensitive(IReadOnlyModel model, DbContext context, IServiceProvider? services)
     {
-        var provider = context.Database.ProviderName;
-        var annotations = provider == OracleMySql ? OracleCollation : RelationalCollation;
-
         if (services is null ||
-            !CaseInsensitiveByDefault.Contains(provider) ||
-            HasCollation(model, annotations) ||
+            !CaseInsensitiveByDefault.Contains(context.Database.ProviderName) ||
+            HasCollation(model) ||
             TenantryWarnings.IsIgnored(services, TenantryWarnings.StringTenantIdCollation) ||
             TenantIsolationLog.Find(services) is not { } logger)
         {
@@ -49,7 +43,7 @@ internal static class TenantIdCollation
 
         // The tables of entity types with a collation of their own, which a TenantId column in them follows.
         var collated = model.GetEntityTypes()
-            .Where(type => HasCollation(type, annotations))
+            .Where(type => HasCollation(type))
             .Select(type => StoreObjectIdentifier.Create(type, StoreObjectType.Table))
             .OfType<StoreObjectIdentifier>()
             .ToHashSet();
@@ -58,7 +52,7 @@ internal static class TenantIdCollation
         foreach (var entityType in model.GetEntityTypes().Where(type => TenantEntityTypes.IsTenantEntity(type.ClrType)))
         {
             if (entityType.FindProperty(TenantOwnership.TenantIdProperty) is not { } tenantId ||
-                HasCollation(tenantId, annotations) ||
+                HasCollation(tenantId) ||
                 StoredType(tenantId) != typeof(string))
             {
                 continue;
@@ -79,8 +73,9 @@ internal static class TenantIdCollation
         }
     }
 
-    private static bool HasCollation(IReadOnlyAnnotatable annotatable, string[] annotations) =>
-        annotations.Any(name => annotatable.FindAnnotation(name)?.Value is not null);
+    // EF Core's UseCollation, on a model, a column or (Pomelo's and Microting's) a table.
+    private static bool HasCollation(IReadOnlyAnnotatable annotatable) =>
+        annotatable.FindAnnotation(RelationalAnnotationNames.Collation)?.Value is not null;
 
     // The entity type's table and, under entity splitting, the tables it is split to.
     private static IEnumerable<StoreObjectIdentifier> Tables(IReadOnlyEntityType entityType) =>

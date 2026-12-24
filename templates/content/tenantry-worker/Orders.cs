@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Tenantry;
+using Tenantry.EfCore;
 
 namespace TenantryWorker;
 
@@ -16,7 +17,8 @@ public sealed class Order : ITenantEntity<string>
     public string Description { get; set; } = string.Empty;
 }
 
-// A plain DbContext: UseTenantry() in Program.cs isolates its tenant-owned entities.
+// A plain DbContext: UseTenantry() in AddOrdersDbContext isolates its tenant-owned entities. After you change an entity:
+//   dotnet ef migrations add <Name>
 public sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options) : DbContext(options)
 {
     public DbSet<Order> Orders => Set<Order>();
@@ -24,6 +26,24 @@ public sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options) :
     // Every query is filtered by TenantId, so lead indexes with it.
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<Order>().HasIndex(order => new { order.TenantId, order.Id });
+}
+
+public static class OrdersRegistration
+{
+    /// <summary>
+    /// The one registration of <see cref="OrdersDbContext"/>, which Program.cs and an isolation test both call, so the test fails
+    /// if UseTenantry() is ever lost here.
+    /// </summary>
+    public static IServiceCollection AddOrdersDbContext(
+        this IServiceCollection services, Action<DbContextOptionsBuilder> database) =>
+        services.AddDbContext<OrdersDbContext>(options =>
+        {
+            database(options);
+
+            // Filters queries and checks writes by the current tenant. An entity that is neither ITenantEntity nor marked
+            // [SharedAcrossTenants] is an error, so a new table cannot be shared by every tenant by mistake.
+            options.UseTenantry(isolation => isolation.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject);
+        });
 }
 
 // A tenant as the store lists it: TenantDescriptor's id and name, and whether it is active.

@@ -7,6 +7,10 @@
 [![License](https://img.shields.io/github/license/tenantry-org/tenantry-core)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0%20LTS%20%7C%2011.0%20STS-512BD4)](docs/compatibility.md)
 
+> This branch documents Tenantry 0.8, which is not released yet. For the version on NuGet.org, read the
+> [0.7 documentation](https://tenantry.dev/docs/core), or the
+> [v0.7.0 tag](https://github.com/tenantry-org/tenantry-core/tree/v0.7.0).
+
 Tenant isolation for ASP.NET Core and EF Core.
 
 Tenantry keeps each tenant's data apart in EF Core, either in a shared database, where tenant-owned entities carry a
@@ -123,9 +127,10 @@ app.Run();
 ```
 
 Add EF Core isolation where you register your context, with `options.UseTenantry()`: queries are filtered to the
-current tenant, and saves are stamped and checked ([EF Core integration](docs/efcore-integration.md)).
+current tenant, and saves are stamped and checked ([EF Core integration](docs/efcore-integration.md)). Not sure whether
+tenants should share a database? See [Choosing how to isolate tenants](docs/choosing-isolation.md).
 
-To start from a generated project instead, run `dotnet new install Tenantry.Templates`, then `dotnet new tenantry-api`
+To start from a generated project instead (from 0.8), run `dotnet new install Tenantry.Templates`, then `dotnet new tenantry-api`
 for an ASP.NET Core API or `dotnet new tenantry-worker` for a worker service. The projects target `net10.0`: they
 build with the .NET 10 SDK or later and run on the .NET 10 runtime.
 

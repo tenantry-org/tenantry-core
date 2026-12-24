@@ -57,8 +57,9 @@ public class BlogDbContext(DbContextOptions<BlogDbContext> options) : DbContext(
 }
 ```
 
-Reads through `Tags` and `Posts` return only the current tenant's rows, as both ends' query filters apply. A join row
-holds the keys of the rows it joins and no `TenantId`, and EF Core inserts and deletes join rows for ends that are
+Reads through `Tags` and `Posts` return only the current tenant's rows, as both ends' query filters apply. So does a
+query of the join entity's own set, and `ExecuteUpdate` and `ExecuteDelete` on it: a join row holds no `TenantId`, so its
+filter looks up a tenant-owned end ([what that costs](#what-the-join-filter-costs)). EF Core inserts and deletes join rows for ends that are
 themselves unchanged. So a save that adds, changes or deletes a join row confirms each tenant-owned end it names, as it
 confirms an owned row's owner ([how](#how-a-join-rows-ends-are-confirmed)). The confirmations and the join rows succeed
 or fail together ([below](#saves-that-succeed-or-fail-as-a-whole)).
@@ -91,8 +92,7 @@ confirms an owner ([below](#how-an-owner-is-confirmed)):
 An end whose key in the join row includes its `TenantId` is not written, as the join row can only name that tenant's
 row ([how](#how-a-join-rows-ends-are-confirmed)).
 
-Change join rows through the navigations. `ExecuteUpdate` and `ExecuteDelete` on the join entity's set, and raw SQL
-against the join table, are not covered: they reach every tenant's join rows, as the join entity has no query filter.
+Raw SQL against the join table is not covered, and reaches every tenant's join rows.
 
 ## Saves that succeed or fail as a whole
 
@@ -189,6 +189,22 @@ concurrency token. So the interceptors check each model on its first query and f
   per owner. EF Core does not write it when it is part of another key, such as an alternate key on `(TenantId, Id)`, or
   is configured not to be saved. The read names the current tenant and ignores every query filter, yours too, as EF
   Core's own writes do. So an owner your filter hides, such as an archived one, can still be given owned entities.
+
+### What the join filter costs
+
+Every query that reads join rows, an `Include` of the relationship among them, checks for each that its tenant-owned end
+exists for the current tenant. With 200,000 posts and a million join rows, that added under a millisecond to a query for
+one post, a page of 50 posts or a count, on SQL Server and PostgreSQL. Loading 4,000 posts with their tags took 7% longer
+on SQL Server and half as long again on PostgreSQL.
+
+To avoid it, include `TenantId` in the join entity's foreign key to an end
+([References between tenant-owned rows](efcore-integration.md#references-between-tenant-owned-rows)): the filter then
+compares that column. Or mark the join entity with `IsSharedAcrossTenants()`, and read and bulk-write its rows only
+through the navigations.
+
+There is one relationship the filter cannot cover: when a query filter of yours on every tenant-owned end reads other
+entities, such as `project => project.Members.Any(…)`. It could read the join rows again, so the join entity then has no
+filter, and `TenantModel.FindUnisolatedEntityTypes` and `OnUnmarkedEntityType` report it.
 
 ### How a join row's ends are confirmed
 

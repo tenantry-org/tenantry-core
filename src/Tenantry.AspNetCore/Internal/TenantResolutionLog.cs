@@ -53,8 +53,8 @@ internal static partial class TenantResolutionLog
     public static partial void TenantryBeforeRouting(ILogger logger, string endpoint);
 
     [LoggerMessage(1008, LogLevel.Warning,
-        "The authentication middleware ran after app.UseTenantry() for request {Method} {Path}, so ResolveFromClaim " +
-        "did not see its user's claims. Call app.UseAuthentication() before app.UseTenantry(). Logged once",
+        "app.UseTenantry() ran for request {Method} {Path} before the authentication middleware, so no resolver or " +
+        "access validator saw its user. Call app.UseAuthentication() before app.UseTenantry(). Logged once",
         EventName = "TenantryBeforeAuthentication")]
     public static partial void TenantryBeforeAuthentication(ILogger logger, string method, string path);
 
@@ -85,6 +85,13 @@ internal static partial class TenantResolutionLog
         "app.UseTenantry() after app.UseAuthentication(), in every branch",
         EventName = "TenantryDidNotRun")]
     public static partial void TenantryDidNotRun(ILogger logger, string method, string path);
+
+    [LoggerMessage(1017, LogLevel.Error,
+        "Endpoint {Endpoint} requires a tenant, but request {Method} {Path} reached it without app.UseTenantry(). It was " +
+        "not run (500). Call app.UseTenantry() where every request to it passes: not only in another branch " +
+        "(UseWhen, MapWhen), and do not short-circuit an endpoint that requires a tenant",
+        EventName = "RequiredTenantWithoutTenantry")]
+    public static partial void RequiredTenantWithoutTenantry(ILogger logger, string endpoint, string method, string path);
 
     [LoggerMessage(1013, LogLevel.Error,
         "The authorization middleware ran for request {Method} {Path} after app.UseTenantResolution() and before " +

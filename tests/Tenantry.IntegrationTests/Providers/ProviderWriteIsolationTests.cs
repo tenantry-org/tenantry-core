@@ -308,6 +308,62 @@ public abstract class ProviderWriteIsolationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheJoinTablesOwnSet_ReadsAndBulkWritesOnlyTheCurrentTenantsRows()
+    {
+        var (post, tag, _) = await AddPostAsync(_acme);
+
+        await AsTenantAsync(_globex, async db =>
+        {
+            var links = db.Set<Dictionary<string, object>>("ProviderPostProviderTag");
+            (await links.CountAsync()).Should().Be(0);
+            (await links.ExecuteDeleteAsync()).Should().Be(0);
+            return 0;
+        });
+        (await TagsOfAsync(post)).Should().Equal(tag);
+
+        await AsTenantAsync(_acme, async db =>
+        {
+            (await db.Posts.Include(p => p.Tags).SingleAsync(p => p.Id == post)).Tags.Should().ContainSingle();
+            (await db.Set<Dictionary<string, object>>("ProviderPostProviderTag").ExecuteDeleteAsync()).Should().Be(1);
+            return 0;
+        });
+        (await TagsOfAsync(post)).Should().BeEmpty();
+    }
+
+    // The documentation's recipe ("References between tenant-owned rows").
+    [Fact]
+    public async Task AReferenceToAnotherTenantsRow_IsRefusedByTheDatabase_OnlyWhenItsForeignKeyHasTheTenantId()
+    {
+        var customer = await AsTenantAsync(_acme, async db =>
+        {
+            ProviderCustomer added = new();
+            db.Add(added);
+            await db.SaveChangesAsync();
+            return added.Id;
+        });
+
+        await AsTenantAsync(_globex, async db =>
+        {
+            db.Add(new ProviderInvoice { CustomerId = customer });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+
+            db.Add(new ProviderCheckedInvoice { CustomerId = customer });
+            await db.Awaiting(d => d.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+            db.ChangeTracker.Clear();
+
+            ProviderCustomer own = new();
+            db.Add(own);
+            await db.SaveChangesAsync();
+            db.Add(new ProviderCheckedInvoice { CustomerId = own.Id });
+            await db.SaveChangesAsync();
+            await db.Awaiting(d => d.Set<ProviderCheckedInvoice>().ExecuteUpdateAsync(s => s.SetProperty(i => i.CustomerId, customer)))
+                .Should().ThrowAsync<DbException>();
+            return 0;
+        });
+    }
+
+    [Fact]
     public async Task InATransactionScope_AJoinRowThroughAStub_RollsTheScopeBack()
     {
         var (post, tag, _) = await AddPostAsync(_acme);

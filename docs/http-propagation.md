@@ -46,7 +46,7 @@ provider built without a host, the client fails when it is created.
 
 ### Which requests carry it
 
-- While a tenant is current, the request carries its id, formatted with the invariant culture (`TenantIds.Format`).
+- While a tenant is current, the request carries its id, formatted with the invariant culture (`TenantIds.FormatExact`).
   With none, it carries no header, and the called service decides what that means, for example with
   `RequireTenant()`.
 - A request that already carries the header throws `InvalidOperationException` unless it names the current tenant, so
@@ -60,6 +60,10 @@ provider built without a host, the client fails when it is created.
   `BaseAddress`, get the header. A request with an absolute address elsewhere goes without it. The address is
   compared before any handler changes it, so a service discovery address such as `https+http://billing` (.NET Aspire's
   service defaults) works: the request carries the tenant to whichever endpoint service discovery picks.
+- `BaseAddress` may differ between tenants or change while the application runs: the registration is read again before a
+  request goes without the header. If it throws outside a request, the check at startup is skipped for that client.
+- For a gRPC client with client-side load balancing, pass its `dns:///` or `static:///` address itself. Every request of
+  that client then carries the tenant, whichever address it resolves to.
 - A redirect keeps the header: `HttpClient` follows it inside its primary handler with the request's headers, so a
   service that redirects to another passes the tenant id on. If a service you call may redirect where the id should
   not go, turn redirects off for the client
@@ -91,9 +95,12 @@ static bool HasScope(ClaimsPrincipal user, string scope) =>
     user.FindAll("scope").SelectMany(c => c.Value.Split(' ')).Contains(scope);
 ```
 
-The claim's type and shape depend on your identity provider: Microsoft Entra ID puts scopes in `scp`, and a
-client-credentials token may be easier to recognise by its `client_id` or `azp` claim. Mutual TLS works too: check
-`http.Connection.ClientCertificate`.
+The claim's type and shape depend on your identity provider. Look at a token your calling service really gets, and at how
+your application reads it: `AddJwtBearer` renames some claims unless you set `options.MapInboundClaims = false`. With
+Microsoft Entra ID, for example, a user's delegated scopes are in `scp`, which it renames to
+`http://schemas.microsoft.com/identity/claims/scope`. A token a service gets for itself has no user and may have no
+scopes, so check what your provider puts there instead, such as an application role or the client's id. Mutual TLS works
+too: check `http.Connection.ClientCertificate`.
 
 - When the check fails, the header is ignored and the next resolver runs.
 - The check reads the authenticated user, so the resolver runs after `app.UseAuthentication()`
@@ -113,11 +120,17 @@ using Tenantry;
 builder.Services.AddTenantry<Guid>(tenant => tenant
     .ResolveFromSubdomain(o => o.BaseDomains.Add("example.com"))
     .ResolveFromPropagationHeader(http => HasScope(http.User, "internal"))
+    // A user may use only the tenants their token lists. Your own services may use any.
+    .ValidateTenantAccess((http, t) =>
+        HasScope(http.User, "internal") || http.User.HasClaim("tenant_id", t.TenantId.ToString()))
     .UseStore<EfCoreTenantStore>());
 
 static bool HasScope(ClaimsPrincipal user, string scope) =>
     user.FindAll("scope").SelectMany(c => c.Value.Split(' ')).Contains(scope);
 ```
+
+`ValidateTenantAccessByClaim` alone would refuse the services here, as their tokens list no tenant
+([Access control](access-control.md)).
 
 ### A trusted caller can name any tenant
 

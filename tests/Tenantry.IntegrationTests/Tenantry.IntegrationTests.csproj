@@ -1,9 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- Needs Docker: the tests run against SQL Server, PostgreSQL and MySQL containers, one per database for each
-       framework's run (Providers/ProviderFixtures.cs). Every target framework runs them with its EF Core version's providers;
-       net11.0 runs SQL Server and PostgreSQL only: Oracle's MySQL provider has only a preview built against an EF Core
-       11 preview. -->
+       framework's run (Providers/ProviderFixtures.cs). Every target framework runs them with its EF Core version's providers. -->
   <PropertyGroup>
     <!-- One framework at a time, so that one container per database runs at a time -->
     <TestTfmsInParallel>false</TestTfmsInParallel>
@@ -12,6 +10,13 @@
     <EnableHotReloadInRuntimeConfigDevFile>false</EnableHotReloadInRuntimeConfigDevFile>
   </PropertyGroup>
 
+  <!-- ASP.NET Core Identity's EF Core stores, at the lowest version Tenantry supports: a fixed one brings a newer EF Core,
+       and these tests are what shows the lowest works. Only the tests use it; the latest dependency lane takes the
+       newest. -->
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-47j5-f64q-w7xc" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
@@ -19,24 +24,17 @@
     <!-- Microsoft.Data.SqlClient allows the vulnerable System.Security.Cryptography.Pkcs 9.0.11: raise it, as an application would -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microting.EntityFrameworkCore.MySql" />
     <PackageReference Include="Testcontainers.MsSql" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
-  </ItemGroup>
-
-  <!-- MySQL: Oracle's provider on EF Core 10 (Pomelo has no EF Core 10 release) -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="MySql.EntityFrameworkCore" />
     <PackageReference Include="Testcontainers.MySql" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
   <!-- The latest dependency lane only: the providers' ADO.NET drivers at their newest (Directory.Packages.props) -->
   <ItemGroup Condition="'$(LatestDependencies)' == 'true' And '$(TargetFramework)' != 'net11.0'">
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(LatestDependencies)' == 'true' And '$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="MySql.Data" />
+    <PackageReference Include="MySqlConnector" />
   </ItemGroup>
 
   <!-- The SecureApi sample targets net10.0 -->
@@ -47,11 +45,6 @@
 
   <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
     <Compile Remove="SecureApiTests.cs" />
-  </ItemGroup>
-
-  <!-- net11.0: no MySQL provider has an EF Core 11 release yet, only Oracle's preview -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <Compile Remove="Providers/MySqlProviderTests.cs" />
   </ItemGroup>
 
   <!-- The pinned database images, which ContainerImages.cs reads and Dependabot maintains -->

@@ -112,12 +112,12 @@ public sealed class UnmarkedEntityTypeTests : IDisposable
     {
         // One application, one context type: the application's contexts use the default, one context rejects.
         var services = DbContextFactory.Services(_tenant);
-        await using UnmarkedContext allowed = new(new DbContextOptionsBuilder<UnmarkedContext>()
+        await using UnmarkedContext allowed = new(TestDbOptions.For<UnmarkedContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry()
             .Options);
-        await using UnmarkedContext rejected = new(new DbContextOptionsBuilder<UnmarkedContext>()
+        await using UnmarkedContext rejected = new(TestDbOptions.For<UnmarkedContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry(o => o.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject)
@@ -145,7 +145,7 @@ public sealed class UnmarkedEntityTypeTests : IDisposable
         // UseTenantry() runs before the options have the application's services, so it reads neither application's
         // options, and the two contexts share EF Core's caches.
         DbContextOptions<UnmarkedContext> Options(EfCoreIsolationOptions? isolation) =>
-            new DbContextOptionsBuilder<UnmarkedContext>()
+            TestDbOptions.For<UnmarkedContext>()
                 .UseSqlite(_connection)
                 .UseTenantry()
                 .UseApplicationServiceProvider(DbContextFactory.Services(_tenant, isolation))

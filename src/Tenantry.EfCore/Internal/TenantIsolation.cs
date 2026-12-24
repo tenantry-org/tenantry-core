@@ -62,8 +62,8 @@ internal abstract class TenantIsolation
         (TenantIsolation)Activator.CreateInstance(typeof(TenantIsolation<>).MakeGenericType(keyType))!;
 
     /// <summary>
-    /// Adds the tenant query filter to every tenant-owned root entity type, and makes each one's <c>TenantId</c> a
-    /// concurrency token.
+    /// Adds the tenant query filter to every tenant-owned root entity type and to the join entity types of their
+    /// many-to-many relationships, and makes each tenant-owned one's <c>TenantId</c> a concurrency token.
     /// </summary>
     /// <param name="modelBuilder">The model builder, after <c>OnModelCreating</c> and the model contributors.</param>
     /// <param name="context">The context the model is built for.</param>
@@ -88,6 +88,8 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
 
     public override bool IsTenantEntity(Type type) => typeof(ITenantEntity<TKey>).IsAssignableFrom(type);
 
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Builds the filter of a model built at run time, which requires dynamic code anyway.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TenantId is a public property of ITenantEntity<TKey>, which the entity type implements.")]
     public override void ConfigureModel(ModelBuilder modelBuilder, DbContext context, IServiceProvider? services)
     {
         if (services is not null)
@@ -108,6 +110,7 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
 
             ThrowIfTenantIdIsNotMapped(entityType);
             MarkTenantIdAsConcurrencyToken(entityType);
+            ThrowIfSeedDataHasNoTenant(entityType);
 
             // EF Core reads an owned type's rows only through its owner and does not let it have a filter of its
             // own, so the owner's tenant filter must cover it.
@@ -126,23 +129,26 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
                 continue;
             }
 
-            // A shared-type entity type (one of several mapping the same CLR type) is configured by its name.
-            var builder = entityType.HasSharedClrType
-                ? modelBuilder.SharedTypeEntity(entityType.Name, entityType.ClrType)
-                : modelBuilder.Entity(entityType.ClrType);
+            AddTenantFilter(modelBuilder, entityType, BuildFilter(entityType.ClrType, context));
+        }
 
-            AddTenantFilter(builder, entityType, context);
+        // After the loop, so the filters of the entity types they join are in place.
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes().ToList())
+        {
+            if (!TenantModel.IsSharedAcrossTenants(entityType) &&
+                JoinFilter.Build<TKey>(entityType, context, TenantMatch) is { } joinFilter)
+            {
+                AddTenantFilter(modelBuilder, entityType, joinFilter);
+            }
         }
     }
 
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Builds the filter of a model built at run time, which requires dynamic code anyway.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TenantId is a public property of ITenantEntity<TKey>, which the entity type implements.")]
-    private static void AddTenantFilter(
-        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder builder,
-        IMutableEntityType entityType,
-        DbContext context)
+    private static void AddTenantFilter(ModelBuilder modelBuilder, IMutableEntityType entityType, LambdaExpression tenantFilter)
     {
-        var tenantFilter = BuildFilter(entityType.ClrType, context);
+        // A shared-type entity type (one of several mapping the same CLR type) is configured by its name.
+        var builder = entityType.HasSharedClrType
+            ? modelBuilder.SharedTypeEntity(entityType.Name, entityType.ClrType)
+            : modelBuilder.Entity(entityType.ClrType);
 
         // EF Core 10 names filters, so the tenant filter can be removed on its own. It does not allow a named filter
         // beside an unnamed one, so an unnamed filter of the application's is given a name, to keep the two apart.
@@ -183,6 +189,22 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
         }
     }
 
+    // Migrations insert HasData rows without SaveChanges, so nothing stamps them, and no tenant would see one without a
+    // TenantId.
+    private static void ThrowIfSeedDataHasNoTenant(IMutableEntityType entityType)
+    {
+        if (entityType.GetSeedData().Any(row =>
+                !row.TryGetValue(TenantOwnership.TenantIdProperty, out var value) || value is not TKey tenantId || TenantIds.IsReserved(tenantId)))
+        {
+            throw new TenantIsolationViolationException(
+                TenantIsolationViolationKind.ModelConfiguration,
+                entityType.ClrType.Name,
+                $"HasData for tenant-owned entity '{entityType.ClrType.Name}' has a row without a TenantId, which no " +
+                "tenant could read: a migration inserts it, and only SaveChanges stamps one. Set the row's TenantId, or " +
+                "insert the data with SaveChanges in each tenant's scope as you set the tenant up.");
+        }
+    }
+
     // Makes EF Core include the stored TenantId in the WHERE clause of every UPDATE and DELETE, so a write can only
     // affect a row that belongs to the tenant the entity was loaded or attached with. A forged TenantId therefore
     // matches no row and SaveChanges fails with DbUpdateConcurrencyException instead of overwriting or deleting another
@@ -193,6 +215,13 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
         if (!entityType.IsKeyless && entityType.FindProperty(TenantOwnership.TenantIdProperty) is { } tenantId)
         {
             tenantId.IsConcurrencyToken = true;
+
+            // By convention EF Core generates a Guid or int key as the entity is added, before the save stamps the
+            // current tenant's id, so an entity keyed by its TenantId would seem to name another tenant.
+            if (tenantId.IsPrimaryKey())
+            {
+                tenantId.ValueGenerated = ValueGenerated.Never;
+            }
         }
     }
 
@@ -201,18 +230,21 @@ internal sealed class TenantIsolation<TKey> : TenantIsolation
     [RequiresUnreferencedCode("Reads TenantId by name.")]
     private static LambdaExpression BuildFilter(Type entityClrType, DbContext context)
     {
+        var entity = Expression.Parameter(entityClrType, "entity");
+
+        return Expression.Lambda(TenantMatch(Expression.Property(entity, TenantOwnership.TenantIdProperty), context), entity);
+    }
+
+    // TenantFilter.HasTenant<TKey>(context) && rowTenantId.Equals(TenantFilter.CurrentTenantId<TKey>(context))
+    private static Expression TenantMatch(Expression rowTenantId, DbContext context)
+    {
         Expression<Func<DbContext, TKey, bool>> template = (dbContext, tenantId) =>
             TenantFilter.HasTenant<TKey>(dbContext) && tenantId.Equals(TenantFilter.CurrentTenantId<TKey>(dbContext));
 
-        var entity = Expression.Parameter(entityClrType, "entity");
-
         // A DbContext-typed constant: EF Core puts the context running the query in its place.
         var body = ParameterReplacer.Replace(template.Body, template.Parameters[0], Expression.Constant(context, typeof(DbContext)));
-        body = ParameterReplacer.Replace(body, template.Parameters[1], Expression.Property(entity, TenantOwnership.TenantIdProperty));
-
-        return Expression.Lambda(body, entity);
+        return ParameterReplacer.Replace(body, template.Parameters[1], rowTenantId);
     }
-
 
     public override void SavingChanges(DbContext context) => TenantWriteGuard<TKey>.Check(context);
 

@@ -4,6 +4,8 @@ Namespace: `Tenantry` · Package: `Tenantry.Core` · [API reference](README.md)
 
 The builder `AddTenantry<TKey>` passes to its configuration callback. Tenantry's features are extension methods on it that return it, so calls chain.
 
+Tenantry implements it, and a minor release may add members to it.
+
 ```csharp
 public interface ITenantBuilder<TKey> : ITenantBuilder where TKey : IEquatable<TKey>, IParsable<TKey>
 ```

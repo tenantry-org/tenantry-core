@@ -151,7 +151,7 @@ public sealed class TenantModelCheckTests : IDisposable
     [InlineData(false)]
     public void ReplacedModelCustomizer_FailsWithAnExplanation(bool replacedFirst)
     {
-        var builder = new DbContextOptionsBuilder<ItemsOnlyContext>()
+        var builder = TestDbOptions.For<ItemsOnlyContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant));
 
@@ -207,7 +207,7 @@ public sealed class TenantModelCheckTests : IDisposable
     public void UseInternalServiceProvider_IsRefused()
     {
         var internalServices = new ServiceCollection().AddEntityFrameworkSqlite().BuildServiceProvider();
-        var options = new DbContextOptionsBuilder<ItemsOnlyContext>()
+        var options = TestDbOptions.For<ItemsOnlyContext>()
             .UseSqlite(_connection)
             .UseInternalServiceProvider(internalServices)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant))
@@ -425,7 +425,7 @@ public sealed class TenantModelCheckTests : IDisposable
 
     private DbContextOptions<TContext> Options<TContext>(Action<IServiceCollection> configure)
         where TContext : DbContext =>
-        new DbContextOptionsBuilder<TContext>()
+        TestDbOptions.For<TContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant, configure: configure))
             .UseTenantry()
@@ -442,7 +442,7 @@ public sealed class TenantModelCheckTests : IDisposable
     private async Task<TContext> CreateWithoutCustomizerAsync<TContext>()
         where TContext : DbContext
     {
-        var options = new DbContextOptionsBuilder<TContext>()
+        var options = TestDbOptions.For<TContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(_tenant))
             .AddInterceptors(TenantSaveChangesInterceptor.Instance, TenantQueryInterceptor.Instance)

@@ -7,7 +7,9 @@
 # run so that its launch profile sets the environment, with tokens from its development endpoint: an anonymous caller
 # gets 401, a token for acme gets 403 for globex, acme's new note is listed for acme and not for globex. The worker: it
 # processes acme's and globex's first orders, drops the messages for an unknown and a suspended tenant, logs the one
-# that fails, and keeps running. It also checks that --TenantryVersion sets the version of every Tenantry reference.
+# that fails, and keeps running. Each creates its database with its migration, which EF Core refuses to apply when the
+# template's model has changed without a new one. It also checks that --TenantryVersion sets the version of every
+# Tenantry reference, and that --tests adds an isolation test that passes, and fails without UseTenantry().
 # The integration tests test the API template's code itself: the SecureApi sample compiles the template's source files.
 # Usage, after dotnet pack of src/ and templates/ (build-test.yml's Pack step):
 #
@@ -51,6 +53,11 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+
+# The log of the template being tested, indented under the failure that names it.
+show_log() {
+  sed 's/^/     /' "$log" >&2
+}
 
 hive="$work/hive"
 dotnet new install "${template_package[0]}" --debug:custom-hive "$hive" >/dev/null
@@ -131,6 +138,10 @@ for template in tenantry-api tenantry-worker; do
     failed=1
   fi
   dotnet new "$template" -n Smoke -o "$app" --debug:custom-hive "$hive" >/dev/null
+  if [[ -e "$app/Smoke.Tests" ]]; then
+    echo "FAIL $template (has a test project without --tests)" >&2
+    failed=1
+  fi
   if ! references "$app/Smoke.csproj" "$version"; then
     echo "FAIL $template (does not reference Tenantry $version)" >&2
     failed=1
@@ -139,7 +150,7 @@ for template in tenantry-api tenantry-worker; do
   cd "$app"
   if ! dotnet build Smoke.csproj -c Release -warnaserror ${advisories[@]+"${advisories[@]}"} > "$log" 2>&1; then
     echo "FAIL $template (build)" >&2
-    sed 's/^/     /' "$log" >&2
+    show_log
     failed=1
     cd "$repo"
     continue
@@ -181,7 +192,7 @@ for template in tenantry-api tenantry-worker; do
       echo "ok   $template ($result)"
     else
       echo "FAIL $template (${result:-${url:-did not start listening}})" >&2
-      sed 's/^/     /' "$log" >&2
+      show_log
       failed=1
     fi
   else
@@ -201,8 +212,26 @@ for template in tenantry-api tenantry-worker; do
       echo "ok   $template (processed acme's and globex's messages; dropped initech's and suspended umbrella's; logged the failing one and kept running)"
     else
       echo "FAIL $template ($([[ $status -eq 124 ]] && echo "no message for globex in ${deadline_seconds}s" || echo "did not process the messages as expected"))" >&2
-      sed 's/^/     /' "$log" >&2
+      show_log
       failed=1
+    fi
+  fi
+
+  tested="$work/$template-tests"
+  dotnet new "$template" -n Smoke -o "$tested" --tests --debug:custom-hive "$hive" >/dev/null
+  cd "$tested/Smoke.Tests"
+  if ! dotnet test > "$log" 2>&1; then
+    echo "FAIL $template (its isolation test does not pass)" >&2
+    show_log
+    failed=1
+  else
+    sed -i.bak '/options\.UseTenantry(/d' ../*.cs
+    if dotnet test > "$log" 2>&1 || ! grep -q "Assert.Empty() Failure" "$log"; then
+      echo "FAIL $template (its isolation test does not fail without UseTenantry())" >&2
+      show_log
+      failed=1
+    else
+      echo "ok   $template --tests (its isolation test passes, and fails without UseTenantry())"
     fi
   fi
   cd "$repo"

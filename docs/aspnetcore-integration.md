@@ -78,8 +78,10 @@ created in the request's service scope, so they can depend on a scoped `DbContex
 | The tenant is not active (`ValidateTenantActivity`) | `403 Forbidden`, with the access-denied response | `InactiveTenantStatusCode` |
 | The identifier names no tenant, and access validators are configured | same as access denied | `AccessDeniedStatusCode` |
 
-With access validators, a tenant that does not exist gets exactly the response of one the caller may not use. An
-authenticated user of one tenant cannot probe for others. A suspended tenant gets that response too, unless you give
+With access validators, a tenant that does not exist gets exactly the response of one the caller may not use, so on
+these endpoints a user of one tenant cannot probe for others. With `app.UseTenantResolution()`, a signed-in user can on
+an endpoint that does not require a tenant: it refuses a tenant that exists, and runs without one that does not. A
+suspended tenant gets that response too, unless you give
 `InactiveTenantStatusCode` another value, such as `402 Payment Required` for a lapsed subscription. Even then, only
 callers the access validators allow get it. Change the codes with `ConfigureResolution`:
 
@@ -94,7 +96,11 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     }));
 ```
 
-A rejection's body is empty unless an `IProblemDetailsService` is registered (`builder.Services.AddProblemDetails()`).
+A gRPC call gets a gRPC status instead, with HTTP status 200: `FailedPrecondition` when it names no tenant, `NotFound`
+when the tenant does not exist, and `PermissionDenied` when it may not use it, or when access validators hide which. If
+you changed the status code to 401, it gets `Unauthenticated`.
+
+For other requests, a rejection's body is empty unless an `IProblemDetailsService` is registered (`builder.Services.AddProblemDetails()`).
 Then it is `application/problem+json` with the status, a title (`Tenant required`, `Tenant not found`,
 `Tenant access denied`) and a short detail. The body never repeats the identifier the request sent. Customise the
 problem details as usual, with `AddProblemDetails(options => options.CustomizeProblemDetails = …)`, or write a
@@ -145,10 +151,12 @@ endpoints and the EF Core work they do. After routing, it sees endpoint metadata
 and a custom pipeline must call `UseRouting()` before `UseTenantry()`. After authentication, the access validators and
 `ResolveFromClaim` see the user.
 
-Where `UseAuthorization()` goes depends on whether you use `UseTenantResolution()`:
+Where the other middleware goes:
 
-- Without it, put `UseTenantry()` after `UseAuthorization()` too, so an anonymous caller gets 401 rather than 403. If an
+- Without `UseTenantResolution()`, put `UseTenantry()` after `UseAuthorization()` too, so an anonymous caller gets 401 rather than 403. If an
   authorization policy needs the tenant, put it before `UseAuthorization()` instead.
+- Put `UseCors()` before `UseTenantry()`. A browser's preflight request carries no tenant header and no user, so it
+  would be refused where a tenant is required, and the browser would report a CORS error.
 - For authentication settings that differ per tenant, call `UseTenantResolution()` before `UseAuthentication()`. Then
   `UseAuthorization()` always comes after `UseTenantry()`, so no policy sees a tenant the access validators have not
   checked ([Authentication per tenant](authentication-per-tenant.md)).
@@ -195,6 +203,32 @@ Resolve the tenant from the host, a subdomain, a claim, or a route value in the 
 or Server-Sent Events connection. Blazor Server's connection is to `/_blazor`, with no tenant in the path, so a Blazor
 Server app resolves from the host, a subdomain or a claim.
 
+> [!WARNING]
+> The current tenant does not limit who receives a message. `Clients.All`, `Clients.User` and group names cover every
+> tenant's connections.
+
+Send to a group named after the tenant, and join it as the connection opens:
+
+```csharp
+using Microsoft.AspNetCore.SignalR;
+using Tenantry;
+
+public sealed class OrdersHub(ITenantContext<Guid> tenant) : Hub
+{
+    public override async Task OnConnectedAsync()
+    {
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"tenant:{tenant.RequiredTenant.TenantId}");
+        await base.OnConnectedAsync();
+    }
+
+    public Task Announce(string text) =>
+        Clients.Group($"tenant:{tenant.RequiredTenant.TenantId}").SendAsync("announced", text);
+}
+```
+
+Put the tenant's id in your own group names too. If user ids are unique only within a tenant, `Clients.User` needs an
+`IUserIdProvider` that includes the tenant's id.
+
 The middleware checks the tenant once, when the connection opens. To stop a tenant that is suspended or deleted while
 its connections are open, add Tenantry's check to your hubs, and in an app with Blazor Server to its circuits:
 
@@ -232,6 +266,45 @@ records the circuit's tenant in the state Blazor keeps. When the resuming reques
 the state records no tenant, as for a circuit paused before the check was added, the new circuit ends before it
 renders anything.
 
+## GraphQL
+
+A GraphQL endpoint resolves its tenant like any other. Subscriptions need the tenant in their topic names:
+[GraphQL with Hot Chocolate](graphql.md).
+
+## OpenAPI
+
+Tenantry does not describe the tenant in your OpenAPI document. When it comes from a header, this transformer for
+`Microsoft.AspNetCore.OpenApi` adds the header and Tenantry's responses to the endpoints that require a tenant:
+
+```csharp
+using Microsoft.OpenApi;
+using Tenantry.AspNetCore;
+
+builder.Services.AddOpenApi(options => options.AddOperationTransformer((operation, context, _) =>
+{
+    if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<RequireTenantAttribute>().Any())
+        return Task.CompletedTask;
+
+    operation.Parameters ??= [];
+    operation.Parameters.Add(new OpenApiParameter
+    {
+        Name = "X-Tenant-Id",
+        In = ParameterLocation.Header,
+        Required = true,
+        Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+    });
+
+    operation.Responses ??= [];
+    operation.Responses.TryAdd("400", new OpenApiResponse { Description = "The request names no tenant." });
+    operation.Responses.TryAdd("403", new OpenApiResponse { Description = "The user may not use this tenant." });
+    operation.Responses.TryAdd("404", new OpenApiResponse { Description = "The tenant does not exist." });
+    return Task.CompletedTask;
+}));
+```
+
+With `RequireTenantByDefault()`, endpoints carry no attribute: add the header to every operation whose metadata has no
+`AllowMissingTenantAttribute` instead.
+
 ## Details
 
 ### When the order is wrong
@@ -239,7 +312,18 @@ renders anything.
 - If the middleware runs before routing, a request without a tenant to an endpoint that requires one is still
   rejected. But `RequireTenantByDefault()` then applies to `AllowMissingTenant()` endpoints too, and route values are
   not there to resolve from. The middleware logs this once ([event 1007](diagnostics.md#logs)).
-- If the authentication middleware runs after it, `ResolveFromClaim` sees no user. The middleware logs this once
-  (event 1008).
-- A user signed in by other code after the middleware, such as authorization with a scheme that is not the default, is
-  not seen by `ResolveFromClaim` either. Nothing warns of it: make that scheme the default.
+- If the authentication middleware runs after it, `ResolveFromClaim` and the access validators see no user, so they
+  reject every request that needs one. The middleware logs this once (event 1008).
+
+### Endpoints that name an authentication scheme
+
+An endpoint can name a scheme that is not the default, with `[Authorize(AuthenticationSchemes = "Bearer")]` or a policy.
+`UseTenantry()` then authenticates the request with that scheme first, so `ResolveFromClaim` and the access validators
+see the user the endpoint runs as.
+
+If anything later signs in another user, such as an MVC `AuthorizeFilter` or middleware of your own, the validators run
+again just before the endpoint does, and a user they refuse gets the access-denied response. `ResolveFromClaim` does not
+run again. A user your own endpoint code signs in is not checked.
+
+`UseTenantry()` asks your `IAuthorizationPolicyProvider` for the endpoint's policy before it resolves the tenant, so a
+provider of your own must not need the tenant to name the schemes.

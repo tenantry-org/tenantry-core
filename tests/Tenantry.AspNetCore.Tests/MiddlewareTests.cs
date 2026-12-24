@@ -967,6 +967,8 @@ public sealed partial class MiddlewareTests : IAsyncDisposable
 
     private sealed class EmptyResolver : ITenantResolver
     {
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>("");
     }

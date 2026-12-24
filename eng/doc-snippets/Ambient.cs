@@ -144,6 +144,8 @@ public sealed class AppTenantStore : ITenantStore<string>
 
 public sealed class CookieTenantResolver : ITenantResolver
 {
+    public bool RequiresUser => false;
+
     public ValueTask<string?> ResolveAsync(Microsoft.AspNetCore.Http.HttpContext context, CancellationToken ct = default) =>
         ValueTask.FromResult(context.Request.Cookies["tenant"]);
 }

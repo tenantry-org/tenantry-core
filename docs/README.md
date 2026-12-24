@@ -1,5 +1,9 @@
 # Tenantry documentation
 
+> This branch documents Tenantry 0.8, which is not released yet. For the version on NuGet.org, read the
+> [0.7 documentation](https://tenantry.dev/docs/core), or the
+> [v0.7.0 tag](https://github.com/tenantry-org/tenantry-core/tree/v0.7.0).
+
 Tenantry keeps each tenant's data apart in EF Core applications, in a shared database or a database per tenant. In a
 shared database, tenant-owned entities carry a `TenantId` that every query and save is scoped to. With a
 [database per tenant](efcore-integration.md#database-per-tenant), each tenant's contexts connect to its own database.
@@ -11,29 +15,49 @@ Start with [Getting started](getting-started.md) and [Core concepts](core-concep
 
 ## Guides
 
+### Start here
+
 1. [Getting started](getting-started.md): install the packages and build a tenant-aware app end to end.
-2. [Core concepts](core-concepts.md): the tenant key, `ITenantDescriptor`, `ITenantContext` vs. `ITenantScope`, and the `AsyncLocal` model that ties them together.
-3. [Tenant stores](tenant-stores.md): writing an `ITenantStore` over your own tenants table, its lifetime, suspended tenants, caching and invalidation, and the in-memory store for tests.
-4. [ASP.NET Core integration](aspnetcore-integration.md): `AddTenantry`, the resolution middleware, pipeline ordering, HTTP status codes, and resolution events.
-5. [Tenant resolution](tenant-resolution.md): header, subdomain, host, route, claim, and query-string resolvers, resolver ordering, custom resolvers, and identifiers other than the tenant id.
-6. [Access control](access-control.md): requiring tenants per-endpoint or globally, access validators, and claim-based validation.
-7. [Calling other services](http-propagation.md): sending the current tenant with `HttpClient` and gRPC calls (`Tenantry.Http`), and resolving it in the called service.
-8. [Caching per tenant](caching.md): `HybridCache` entries and output-cached responses kept per tenant (`Tenantry.Caching`, `IsolateOutputCache()`), shared entries, and invalidation.
-9. [Options per tenant](per-tenant-options.md): `IOptionsSnapshot<T>` and `IOptionsMonitor<T>` values per tenant (`Tenantry.Options`), built from your configuration and the tenant, and cleared when the tenant changes.
-10. [Authentication per tenant](authentication-per-tenant.md): JWT bearer, OpenID Connect and cookie settings per tenant, with `UseTenantResolution()` before authentication, and a scheme per tenant.
-11. [ASP.NET Core Identity](aspnetcore-identity.md): users kept per tenant in a shared database, user names unique within a tenant, and sign-in cookies tied to their tenant.
-12. [EF Core integration](efcore-integration.md): query filters, the `SaveChanges` interceptor, isolation options, pooling, a database per tenant, migrations, and cross-tenant queries.
-13. [Owned and multi-table entities](efcore-advanced.md): how owned entities, entities split across tables and many-to-many join rows are checked, saves that succeed or fail as a whole, and models that cannot be isolated.
+2. [Choosing how to isolate tenants](choosing-isolation.md): a shared database, a database or a schema per tenant, or a mix, and what each costs.
+3. [Core concepts](core-concepts.md): the tenant key, `ITenantDescriptor`, `ITenantContext` vs. `ITenantScope`, and the `AsyncLocal` model that ties them together.
+4. [Tenant stores](tenant-stores.md): writing an `ITenantStore` over your own tenants table, its lifetime, suspended tenants, caching and invalidation, and the in-memory store for tests.
+
+### Data isolation
+
+5. [EF Core integration](efcore-integration.md): query filters, the `SaveChanges` interceptor, isolation options, pooling, a database per tenant, migrations, and cross-tenant queries.
+6. [Owned and multi-table entities](efcore-advanced.md): how owned entities, entities split across tables and many-to-many join rows are checked, saves that succeed or fail as a whole, and models that cannot be isolated.
+7. [Testing](testing.md): tests that use Tenantry's real services, with tenant scopes, `WebApplicationFactory` and EF Core isolation.
+
+### ASP.NET Core
+
+8. [ASP.NET Core integration](aspnetcore-integration.md): `AddTenantry`, the resolution middleware, pipeline ordering, HTTP status codes, and resolution events.
+9. [Tenant resolution](tenant-resolution.md): header, subdomain, host, route, claim, and query-string resolvers, resolver ordering, custom resolvers, and identifiers other than the tenant id.
+10. [Access control](access-control.md): requiring tenants per-endpoint or globally, access validators, and claim-based validation.
+11. [Authentication per tenant](authentication-per-tenant.md): JWT bearer, OpenID Connect and cookie settings per tenant, with `UseTenantResolution()` before authentication, and a scheme per tenant.
+12. [ASP.NET Core Identity](aspnetcore-identity.md): users kept per tenant in a shared database, user names unique within a tenant, and sign-in cookies tied to their tenant.
+13. [GraphQL with Hot Chocolate](graphql.md): queries, and subscriptions that stay within a tenant.
+
+### Other integrations
+
 14. [Non-HTTP hosts](non-http-hosts.md): `AddTenantry` for worker services, scheduled jobs, CLI tools and desktop apps, and running work as a tenant.
-15. [Testing](testing.md): tests that use Tenantry's real services, with tenant scopes, `WebApplicationFactory` and EF Core isolation.
-16. [Diagnostics](diagnostics.md): log event ids and how to turn a warning off, the `tenant.id` trace tag and log scope, and the resolution metric.
-17. [AOT & trimming](aot-and-trimming.md): what is supported, per package, and why EF Core differs.
-18. [Compatibility](compatibility.md): supported .NET and EF Core versions, databases, and dependency ranges.
-19. [Troubleshooting](troubleshooting.md): common pitfalls and how to diagnose them.
-20. [Migrating from Finbuckle.MultiTenant](migrating-from-finbuckle.md): how Finbuckle's concepts and EF Core setup map to Tenantry, and what changes.
+15. [Calling other services](http-propagation.md): sending the current tenant with `HttpClient` and gRPC calls (`Tenantry.Http`), and resolving it in the called service.
+16. [Caching per tenant](caching.md): `HybridCache` entries and output-cached responses kept per tenant (`Tenantry.Caching`, `IsolateOutputCache()`), shared entries, and invalidation.
+17. [Options per tenant](per-tenant-options.md): `IOptionsSnapshot<T>` and `IOptionsMonitor<T>` values per tenant (`Tenantry.Options`), built from your configuration and the tenant, and cleared when the tenant changes.
+
+### Operations
+
+18. [Production checklist](production-checklist.md): what to check before real tenants use the application.
+19. [Diagnostics](diagnostics.md): log event ids and how to turn a warning off, the `tenant.id` trace tag and log scope, and the resolution metric.
+20. [Troubleshooting](troubleshooting.md): common pitfalls and how to diagnose them.
+
+### Reference
+
 21. [Analyzers](analyzers.md): the warnings `Tenantry.Core`, `Tenantry.EfCore` and `Tenantry.AspNetCore` give for code that leaves tenant data unprotected, and how to configure them.
-22. [For AI coding agents](ai-agents.md): the steps an agent follows to add Tenantry, a test that proves isolation, the common mistakes, and rules to copy into AGENTS.md.
-23. [API reference](api/README.md): every public type and member, generated from the XML documentation comments.
+22. [Compatibility](compatibility.md): supported .NET and EF Core versions, databases, and dependency ranges.
+23. [AOT & trimming](aot-and-trimming.md): what is supported, per package, and why EF Core differs.
+24. [Migrating from Finbuckle.MultiTenant](migrating-from-finbuckle.md): how Finbuckle's concepts and EF Core setup map to Tenantry, and what changes.
+25. [For AI coding agents](ai-agents.md): the steps an agent follows to add Tenantry, a test that proves isolation, the common mistakes, and rules to copy into AGENTS.md.
+26. [API reference](api/README.md): every public type and member, generated from the XML documentation comments.
 
 ## How the pieces fit together
 

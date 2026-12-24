@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading from 0.7
 
 - Move to .NET 10 or later: 0.8 has no net8.0 or net9.0 builds ([Compatibility](docs/compatibility.md)). Microsoft
-  stopped patching .NET 8 and 9, EF Core 8 and 9 included, on 10 November 2026. With EF Core 10, the tenant filter is
+  stopped patching .NET 8 and 9, EF Core 8 and 9 included, on 10 November 2026. 0.7 said it would support them until
+  10 November 2027: that is withdrawn. With EF Core 10, the tenant filter is
   a named filter of its own instead of merged into the entity's: an unnamed filter of yours is named
   `TenantryQueryFilters.Application`, and `IgnoreQueryFilters(["SoftDelete"])` keeps the tenant filter
   ([EF Core integration](docs/efcore-integration.md)).
@@ -50,12 +51,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TenantNotFoundException.TenantId`, not to `string`.
 - An application built from the `SecureApi` sample needs tokens with `tenant_id` claims, where the sample read `tenant`
   claims.
+- A class of your own that implements `ITenantResolver` adds `RequiresUser`: `true` if it reads `HttpContext.User`,
+  `false` otherwise ([Custom resolvers](docs/tenant-resolution.md#custom-resolvers)).
+- Remove the key type from calls that name it on a builder method that no longer has one, such as
+  `ResolveFromHeader<Guid>("X-Tenant-Id")`: it is now generic over the builder.
+- Where a controller or an override and the class it derives from say different things about needing a tenant, check that
+  the derived one is what you want: it now wins ([Access control](docs/access-control.md)).
+- Call `app.UseTenantry()` in the main pipeline if an endpoint that requires a tenant could be reached without it. That
+  endpoint now returns `500` (event 1017).
+- A tenant key type of your own must read back the text its ids are written as, or `IsolateCaches()`,
+  `IsolateOutputCache()` and per-tenant options now throw `InvalidOperationException`: override its `ToString()`
+  ([The tenant key](docs/core-concepts.md#the-tenant-key-tkey)).
+- Replace `pooled: true` and `poolSize: n` on `AddDbContextPerTenantDatabase` with
+  `contexts => { contexts.Pooled = true; contexts.PoolSize = n; }`. `PoolSize` is now for each tenant database.
+- Give each `HasData` row of a tenant-owned entity its `TenantId`, or building the model throws.
+- Code that reads or bulk-writes every tenant's many-to-many join rows through the join entity's own set needs
+  `IgnoreQueryFilters()`: the set is now limited to the current tenant's rows.
+- With SQL Server and an `int` or `long` `TenantId` that is the table's primary key, the next migration removes the
+  column's identity, which was never used. SQL Server cannot do that in place, so create the table again.
+- Mark or make tenant-owned the types warning 2009 names, and configure the relationships warning 2010 names with
+  `OnDelete(DeleteBehavior.Restrict)`, or turn 2010 off
+  ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
+
+### Security
+
+- The rows of a many-to-many join table have the tenant filter. A query of the join entity's own set returned every
+  tenant's pairs of ids, and `ExecuteUpdate` and `ExecuteDelete` on it changed them
+  ([Many-to-many relationships](docs/efcore-advanced.md#many-to-many-relationships)).
+- An `ExecuteUpdate` that sets `TenantId` through an indexer property (`e => e["TenantId"]`) is refused like any other.
+
+- `IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse a tenant key type that does not read back what
+  it writes. Before, a key type without a `ToString()` of its own gave every tenant the same key, so tenants shared
+  cache entries, cached responses and options.
+- The access validators now check the user an endpoint runs as. With `app.UseTenantry()` before
+  `app.UseAuthorization()`, they checked the default scheme's user, and an endpoint whose policy names another scheme
+  (`[Authorize(AuthenticationSchemes = "Bearer")]`) then ran as a user they had never seen. A user of one tenant could
+  so act in another with only their own token. `UseTenantry()` now authenticates with the schemes the endpoint names
+  before it validates, and validates again, just before the endpoint runs, if the user has changed, inside an MVC
+  `AuthorizeFilter` too ([Endpoints that name an authentication scheme](docs/aspnetcore-integration.md#endpoints-that-name-an-authentication-scheme)).
+- The per-tenant sign-in guides now protect each tenant's cookies and sign-ins with keys of its own, and replace a
+  `tenant_id` claim that the identity provider sent. As they stood, a tenant that ran its own provider could sign its
+  users in to any other tenant. If you followed them, make both changes
+  ([Cookies](docs/authentication-per-tenant.md#cookies)).
+- The ASP.NET Core Identity guide's last registration includes the access validator, which it left out
+  ([Sign-in cookies](docs/aspnetcore-identity.md#sign-in-cookies)).
 
 ### Added
 
+- `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.
+- Warning 2009, for an entity type that belongs to a tenant's row and is not tenant-owned; warning 2010, for a shared row
+  whose deletion deletes every tenant's rows that reference it; and event 2011, for an update or delete of an entity with
+  no `TenantId`, whose message now says that the application built it ([Diagnostics](docs/diagnostics.md#logs)).
+- `Microting.EntityFrameworkCore.MySql`, a maintained fork of Pomelo's provider, is tested on EF Core 10 and 11, so MySQL
+  is now supported on .NET 11 ([Compatibility](docs/compatibility.md#databases)).
+- The EF Core guide shows how to have the database refuse a reference to another tenant's row
+  ([References between tenant-owned rows](docs/efcore-integration.md#references-between-tenant-owned-rows)).
+- `TenantIds.FormatExact`, for a tenant id as text that decides whose data is used. It throws when the key type does not
+  read the id back.
+- A gRPC call without a tenant it may use is refused with a gRPC status (`FailedPrecondition`, `NotFound` or
+  `PermissionDenied`). Clients reported the HTTP status as `Internal` or `Unimplemented`
+  ([Status codes](docs/aspnetcore-integration.md#status-codes)).
+- `ITenantResolver.RequiresUser`, for a resolver that reads the signed-in user. With `app.UseTenantResolution()`,
+  resolution waits for authentication at the first such resolver. Before, only the built-in ones could say so, and a
+  client's header won over a custom resolver that read the user.
+- `TenantResolvedContext<TKey>` and `TenantRejectedContext<TKey>` can be created, to test a handler
+  ([Testing](docs/testing.md)).
+- Log event 1017, for a request that reached an endpoint that requires a tenant without `app.UseTenantry()`.
+- `ClaimsPrincipal.SetTenantClaim(tenantId)` records the tenant a user signed in to, and removes every tenant claim the
+  identity provider sent ([Cookies](docs/authentication-per-tenant.md#cookies)).
 - net11.0 builds of every library package, so the packages now target net10.0 and net11.0. The net11.0 build of
-  `Tenantry.EfCore` takes EF Core 11.0.0 or a later 11.x, and is tested on SQLite, SQL Server and PostgreSQL. MySQL is
-  not tested on .NET 11: Pomelo's provider has no EF Core 11 release, and Oracle's only a preview. On net11.0,
+  `Tenantry.EfCore` takes EF Core 11.0.0 or a later 11.x, and is tested on SQLite, SQL Server, PostgreSQL and MySQL. On
+  net11.0,
   `Tenantry.Core`, `Tenantry.Caching` and `Tenantry.Options` take
   `Microsoft.Extensions.DependencyInjection.Abstractions`, `Caching.Abstractions`, `Logging.Abstractions` and `Options`
   from the shared framework and declare no package dependency on them, so a security fix to them reaches an
@@ -80,10 +146,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names with `RunInScopeAsync`, in a `TenantId` log scope. The projects reference the Tenantry packages of the
   templates' version; `--TenantryVersion` picks another. They target `net10.0`, so building one needs the .NET 10 SDK
   or later, and running it the .NET 10 runtime, though an older SDK can install the templates and create a project.
-- TNY1004, a warning in `Tenantry.EfCore`: a context with tenant-owned entities registered with `AddDbContext`,
-  `AddDbContextPool`, `AddDbContextFactory` or `AddPooledDbContextFactory` whose options do not call `UseTenantry()`,
-  so none of its tenant-owned entities is isolated. It reports nothing where code it cannot see could call
-  `UseTenantry()`. See [TNY1004](docs/analyzers.md#tny1004).
+  Each creates its database with an EF Core migration and refuses an entity type that is neither tenant-owned nor marked
+  as shared, and `--tests` adds an xUnit project that checks that one tenant cannot read or change another's rows.
+- New guides: [Choosing how to isolate tenants](docs/choosing-isolation.md),
+  [Production checklist](docs/production-checklist.md), [GraphQL with Hot Chocolate](docs/graphql.md), and, in
+  [Tenant stores](docs/tenant-stores.md#managing-tenants), endpoints that create, change and suspend tenants. The
+  Finbuckle guide covers [version 11](docs/migrating-from-finbuckle.md#coming-from-version-11).
+- TNY1004, a warning in `Tenantry.EfCore`: a context with tenant-owned entities registered with EF Core's
+  `AddDbContext` and its relatives, a provider's `AddSqlServer<TContext>` or `AddNpgsql<TContext>`, or .NET Aspire's
+  `AddNpgsqlDbContext<TContext>` and the like, whose options do not call `UseTenantry()`, so none of its tenant-owned
+  entities is isolated. It reports nothing where code it cannot see could call `UseTenantry()`. See [TNY1004](docs/analyzers.md#tny1004).
 - `tenant.IgnoreWarnings(…)`, which stops the warnings that report configuration that may be deliberate, named in
   `TenantryWarnings`: 2007 and 2008, and the ids an integration registers with `TenantryWarnings.Register`. It throws
   for any other id. Tenantry's packages read `TenantryWarnings.IsIgnored` before they log one. See
@@ -102,8 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Warning 2007, `StringTenantIdCollation`, in `Tenantry.EfCore`: with `string` tenant ids on SQL Server or MySQL, a
   model with tenant-owned tables where neither the `TenantId` column, the table nor the model sets a collation is
   logged once as it is built, naming those tables. The database's default collation there ignores case, so tenants
-  `acme` and `ACME` would read and change each other's rows. Any collation the provider applies (with Oracle's MySQL
-  provider, only `ForMySQLHasCollation`, as it does not apply `UseCollation`), or
+  `acme` and `ACME` would read and change each other's rows. Any collation, or
   `IgnoreWarnings(TenantryWarnings.StringTenantIdCollation)`, turns it off. See
   [String tenant ids](docs/efcore-integration.md#string-tenant-ids-and-the-databases-collation).
 - The EF Core guide shows a second database per tenant beside the one `AddDbContextPerTenantDatabase` connects, through
@@ -129,6 +200,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The builder methods that do not use the key type (`ResolveFrom…`, `UseResolver(…)`, `RequireTenantByDefault`,
+  `ValidateTenantAccessByClaim`, `IsolateOutputCache`, `IsolateCaches`, `CacheTenants`, `IgnoreWarnings`) return the
+  builder as the type it was called on, so they also chain after `UseResolver<T>()` and the other methods that lose the
+  key type.
+- `RequireTenantByDefault()` no longer applies to the page `UseExceptionHandler("/error")` or
+  `UseStatusCodePagesWithReExecute` runs for a failed request. That page was refused, so a server error reached the client
+  as `400 Tenant required`.
+- Oracle's MySQL provider, `MySql.EntityFrameworkCore`, is no longer supported or tested. Move to
+  `Microting.EntityFrameworkCore.MySql`, which is MIT-licensed and supports EF Core 10 and 11: call `UseMySql` with your
+  server's version instead of `UseMySQL`. In your migrations, replace `MySQL:ValueGenerationStrategy`,
+  `MySQL:Charset` and `MySQLValueGenerationStrategy` with `MySql:ValueGenerationStrategy`, `MySql:CharSet` and
+  `MySqlValueGenerationStrategy`. Then add a migration to see whether the providers map any column differently
+  ([Compatibility](docs/compatibility.md#databases)).
 - The packages target net10.0 and net11.0. The net8.0 and net9.0 builds are gone, and with them the EF Core 8 and 9
   code paths, the tests on Pomelo's MySQL provider (which has no EF Core 10 release), and the .NET 8 and 9 floors of
   `Microsoft.Extensions.*`, EF Core and ASP.NET Core.
@@ -187,6 +271,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `AddDbContextPerTenantDatabase` works with what an EF Core provider builds from the connection string. Npgsql's
+  `MapEnum`, `UseNodaTime` and `ConfigureDataSource` threw on the first query.
+- An entity whose primary key is its `TenantId` can be inserted without setting it. EF Core generated a value, which
+  the save then refused as another tenant's.
+- Tenantry throws when it cannot recognise EF Core's query behind `GetDatabaseValues()` and `Reload()`, as in a future EF
+  Core release, instead of leaving another tenant's row readable.
+- `UseTenantry()` on a gRPC client with a `dns:///` or `static:///` address, for client-side load balancing, sends the
+  tenant. Before, every call went without it, and nothing said so.
+- `UseTenantry()` on a client whose `BaseAddress` depends on the tenant, or changes while the application runs, sends the
+  tenant to each address. Before, only the first one read got it. Configuration that needs a tenant no longer stops the
+  host as it starts.
+- The default value of a generated id type that equals nothing, such as Vogen's, counts as no tenant, so new rows get the
+  current tenant's id.
+- Event 1008 is also logged when `app.UseTenantry()` rejects a request before `app.UseAuthentication()` has run, which made
+  an access check refuse every user without saying why.
+- The warning for an unknown tenant (event 1004) no longer writes control characters from the request to the log, and cuts
+  the identifier to 100 characters.
+- `[RequireTenant]` or `[AllowMissingTenant]` on a controller, an override or a hub wins over the one on what it derives
+  from. Before, the base class's won, so an endpoint that said it required a tenant could run without one. On hubs and
+  Razor components, the attribute now also wins over `.RequireTenant()` or `.AllowMissingTenant()` where they are mapped, as on
+  controllers.
+- An endpoint with `.RequireTenant()`, or an action or page with `[RequireTenant]`, no longer runs when the request did
+  not pass `app.UseTenantry()`. It returns `500` and logs event 1017.
+- With `app.UseTenantResolution()`, the refusal of a signed-in user no longer has cache headers that a refusal for an
+  unknown tenant lacks, which showed that the tenant exists.
+- A malformed punycode `Host` header names no tenant, instead of failing the request with an exception.
+- The membership validator example reads the user id where JWT bearer authentication puts it, and refuses a caller without
+  one.
 - A client with `UseTenantry()` whose address is a service discovery name, such as `https+http://billing` with .NET
   Aspire's service defaults, sends the tenant. Before, service discovery replaced the address with the endpoint it
   resolved before Tenantry compared it with the client's, so every request went without the header and nothing was

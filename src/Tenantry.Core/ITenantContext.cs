@@ -8,7 +8,8 @@ namespace Tenantry;
 /// </typeparam>
 /// <remarks>
 /// A singleton over an <see cref="System.Threading.AsyncLocal{T}"/>: the value belongs to the async flow, not to the
-/// instance.
+/// instance. So a singleton keeps this, and never a value read from it: a <see cref="CurrentTenantId"/> read in its
+/// constructor is the first tenant's for the life of the process.
 /// </remarks>
 public interface ITenantContext<TKey>
     where TKey : IEquatable<TKey>, IParsable<TKey>

@@ -74,6 +74,8 @@ public sealed class ConformanceTests
 
     private sealed class NoTenantResolver : ITenantResolver
     {
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>(null);
     }

@@ -19,6 +19,22 @@
       "description": "The version of the Tenantry packages to reference.",
       "defaultValue": "TENANTRY_PACKAGE_VERSION",
       "replaces": "TENANTRY_VERSION"
+    },
+    "tests": {
+      "type": "parameter",
+      "datatype": "bool",
+      "description": "Add an xUnit project that checks one tenant cannot read or write another's rows.",
+      "defaultValue": "false"
     }
-  }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!tests)",
+          "exclude": [ "TenantryApi.Tests/**" ]
+        }
+      ]
+    }
+  ]
 }

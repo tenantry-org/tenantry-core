@@ -43,7 +43,7 @@ public static class TenantryCachingTenantBuilderExtensions
     /// keys within the cache's maximum key length (1,024 characters by default) with the tenant's id added.
     /// </para>
     /// </remarks>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
     /// <exception cref="InvalidOperationException">A <see cref="HybridCache"/>, keyed or not, is registered as scoped or transient.</exception>
@@ -56,8 +56,8 @@ public static class TenantryCachingTenantBuilderExtensions
     ///     .IsolateCaches());
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> IsolateCaches<TKey>(this ITenantBuilder<TKey> builder)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+    public static TBuilder IsolateCaches<TBuilder>(this TBuilder builder)
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
 
@@ -66,11 +66,10 @@ public static class TenantryCachingTenantBuilderExtensions
         if (services.Any(d => d.ServiceType == typeof(ICurrentTenant)))
             return builder;
 
-        services.AddSingleton<ICurrentTenant>(sp => new CurrentTenant<TKey>(sp.GetRequiredService<ITenantContextSetter<TKey>>()));
+        builder.Add(CurrentTenantRegistration.Instance);
         services.TryAddSingleton<ITenantDistributedCache>(sp =>
             new TenantDistributedCache(sp.GetRequiredService<IDistributedCache>(), sp.GetRequiredService<ICurrentTenant>()));
         CacheIsolationCheck.Register(services);
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantInvalidationHandler<TKey>, TenantCacheInvalidation<TKey>>());
 
         IsolateKeyed(services);
 
@@ -163,5 +162,19 @@ public static class TenantryCachingTenantBuilderExtensions
             : ActivatorUtilities.CreateInstance(services, registered.KeyedImplementationType!);
 
         return new SharedHybridCache((HybridCache)created, ownsInner: true);
+    }
+
+    private sealed class CurrentTenantRegistration : ITenantRegistration
+    {
+        public static CurrentTenantRegistration Instance { get; } = new();
+
+        public void Apply<TKey>(ITenantBuilder<TKey> tenant)
+            where TKey : IEquatable<TKey>, IParsable<TKey>
+        {
+            tenant.Services.AddSingleton<ICurrentTenant>(sp =>
+                new CurrentTenant<TKey>(sp.GetRequiredService<ITenantContextSetter<TKey>>()));
+            tenant.Services.TryAddEnumerable(
+                ServiceDescriptor.Singleton<ITenantInvalidationHandler<TKey>, TenantCacheInvalidation<TKey>>());
+        }
     }
 }

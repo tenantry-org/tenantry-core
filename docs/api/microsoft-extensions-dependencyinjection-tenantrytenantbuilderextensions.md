@@ -33,24 +33,24 @@ The handler is a singleton. [`ITenantInvalidator<TKey>.InvalidateAsync`](tenantr
 
 The handler is called after this instance is invalidated. When it throws, the invalidator throws its exception once every handler has run: this instance is invalidated, and the others keep their copies until those expire or a retry reaches them.
 
-### `CacheTenants<TKey>(ITenantBuilder<TKey>, Action<TenantStoreCacheOptions>?)`
+### `CacheTenants<TBuilder>(TBuilder, Action<TenantStoreCacheOptions>?)`
 
 Caches the tenants that Tenantry's own lookups (`app.UseTenantry()` and [`ITenantLookup<TKey>`](tenantry-itenantlookup.md)) find in the store, for [`TenantStoreCacheOptions.Duration`](tenantry-tenantstorecacheoptions.md) (5 minutes by default).
 
 ```csharp
-public static ITenantBuilder<TKey> CacheTenants<TKey>(this ITenantBuilder<TKey> builder, Action<TenantStoreCacheOptions>? configure = null) where TKey : IEquatable<TKey>, IParsable<TKey>
+public static TBuilder CacheTenants<TBuilder>(this TBuilder builder, Action<TenantStoreCacheOptions>? configure = null) where TBuilder : ITenantBuilder
 ```
 
 Type parameters:
 
-- `TKey`: The tenant identifier type.
+- `TBuilder`: The type of the builder, which the method returns.
 
 Parameters:
 
-- `builder` [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The tenant builder.
+- `builder` `TBuilder`: The tenant builder.
 - `configure` `Action<TenantStoreCacheOptions>`: Sets how long a tenant is cached, or [null](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) for the default.
 
-Returns: [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The same `builder` for chaining.
+Returns: `TBuilder`: The same `builder` for chaining.
 
 Exceptions:
 
@@ -86,24 +86,24 @@ Returns: [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The same `build
 
 A decorator should forward [`ITenantConnectionStringProvider<TKey>.CanGetSynchronously`](tenantry-itenantconnectionstringprovider.md) to the provider it wraps. Resolving the provider without any connection strings configured throws `InvalidOperationException`.
 
-### `IgnoreWarnings<TKey>(ITenantBuilder<TKey>, params int[])`
+### `IgnoreWarnings<TBuilder>(TBuilder, params int[])`
 
 Stops Tenantry logging the warnings `eventIds`, each about configuration the application may have chosen on purpose. [`TenantryWarnings`](tenantry-tenantrywarnings.md) names the ones it accepts, and an integration registers its own with [`TenantryWarnings.Register`](tenantry-tenantrywarnings.md).
 
 ```csharp
-public static ITenantBuilder<TKey> IgnoreWarnings<TKey>(this ITenantBuilder<TKey> builder, params int[] eventIds) where TKey : IEquatable<TKey>, IParsable<TKey>
+public static TBuilder IgnoreWarnings<TBuilder>(this TBuilder builder, params int[] eventIds) where TBuilder : ITenantBuilder
 ```
 
 Type parameters:
 
-- `TKey`: The tenant identifier type.
+- `TBuilder`: The type of the builder, which the method returns.
 
 Parameters:
 
-- `builder` [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The tenant builder.
+- `builder` `TBuilder`: The tenant builder.
 - `eventIds` `int[]`: The warnings' event ids.
 
-Returns: [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The same `builder` for chaining.
+Returns: `TBuilder`: The same `builder` for chaining.
 
 Exceptions:
 

@@ -95,33 +95,74 @@ this way, as the identity provider's redirect does not send the header.
 
 ## Cookies
 
-Put the tenant in the cookie's ticket and check it:
+By default every tenant's cookies are protected with the same keys, so a user can rename the cookie one tenant issued
+and send it to another. Do all three of these:
 
-- add a `tenant_id` claim when you sign the user in, and
-- add `tenant.ValidateTenantAccessByClaim("tenant_id")`, or a validator of your own that compares them.
+- **Protect each tenant's cookies with keys of its own.** Another tenant's handler then cannot read the cookie. Do the
+  same for a remote scheme such as OpenID Connect, so a sign-in begun at one tenant cannot finish at another.
+- **Set the `tenant_id` claim yourself as the user signs in**, with `SetTenantClaim`, which removes any the identity
+  provider sent.
+- **Check the claim** with `ValidateTenantAccessByClaim("tenant_id")`, or a validator of your own that compares them.
 
-Every tenant's cookies are protected with the application's one key ring. A cookie issued for one tenant also decrypts
-for another, even under another cookie name, so a per-tenant name does not stop it being replayed.
-
-Name the cookie per tenant whenever your tenants' hosts share cookies (a cookie domain such as `.example.com`). Each
-tenant's handler then reads, renews and deletes only its own cookie. A user signed in to one tenant is then anonymous
-on another and can use its sign-in page (the table below). The identifier must be valid in a cookie name.
+> [!WARNING]
+> Never keep a tenant claim from a provider that a tenant runs. The tenant decides what its provider's tokens say, so
+> its users could claim to belong to any other tenant.
 
 ```csharp
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
 using Tenantry;
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie()
+    .AddOpenIdConnect(o => o.Events.OnTicketReceived = context =>
+    {
+        var tenant = context.HttpContext.RequestServices.GetRequiredService<ITenantContext<Guid>>();
+
+        if (tenant.HasTenant)
+        {
+            context.Principal!.SetTenantClaim(tenant.CurrentTenantId);
+        }
+        else
+        {
+            context.Fail("The sign-in names no tenant.");
+        }
+
+        return Task.CompletedTask;
+    });
 
 builder.Services.AddTenantry<Guid>(tenant => tenant
     .ResolveFromSubdomain(o => o.BaseDomains.Add("example.com"))
     .UseStore<EfCoreTenantStore>()
     .ValidateTenantAccessByClaim("tenant_id")
     .ConfigurePerTenant(perTenant => perTenant
-        .Configure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme, (o, t) =>
-            o.Cookie.Name = $".App.{t.TenantId}")));
+        .Configure<CookieAuthenticationOptions>(CookieAuthenticationDefaults.AuthenticationScheme, (o, t, services) =>
+        {
+            o.Cookie.Name = $".App.{t.TenantId}";
+            o.DataProtectionProvider = services.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("tenant", t.TenantId.ToString());
+        })
+        .Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, (o, t, services) =>
+        {
+            o.Authority = t.As<AppTenant>().Authority;
+            o.DataProtectionProvider = services.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("tenant", t.TenantId.ToString());
+        })));
 ```
 
-With one name shared across subdomains, a cookie replayed on another tenant is refused there with `403`, since its
-user names a tenant the validator refuses. That covers every page after `app.UseTenantry()`, the sign-in page and
+Set the claim in `OnTicketReceived`, which runs last. `ClaimActions` run after `OnTokenValidated`, so
+`ClaimActions.DeleteClaim("tenant_id")` would remove your own claim too.
+
+This says which tenant's provider signed the user in. When several tenants share one provider, it does not say that
+the user belongs to the tenant: also look the user up in the tenant's members before you accept the sign-in.
+
+Name the cookie per tenant whenever your tenants' hosts share cookies (a cookie domain such as `.example.com`), as
+above. Each tenant's handler then reads, renews and deletes only its own cookie. A user signed in to one tenant is then
+anonymous on another and can use its sign-in page (the table below). The identifier must be valid in a cookie name.
+
+With one name and one set of keys shared across subdomains, a cookie replayed on another tenant is refused there with
+`403`, since its user names a tenant the validator refuses. That covers every page after `app.UseTenantry()`, the sign-in page and
 other `AllowMissingTenant()` pages included, until the user signs out. Tenantry signs every cookie scheme out on that
 request, whether the cookie scheme or a remote scheme over it is the default:
 
@@ -153,19 +194,37 @@ per-tenant options, each tenant has its own copy, fetched on its first request. 
 ## A scheme per tenant
 
 Tenants on different identity providers, such as one on Entra ID and another on Google, need a scheme each. Register
-one per provider, and make the default a policy scheme that forwards to the current tenant's. It runs during
-authentication, after `app.UseTenantResolution()` has made the tenant current:
+one per provider, all signing in to one cookie scheme, and make the default challenge a policy scheme that forwards to
+the current tenant's:
 
 ```csharp
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Tenantry;
 
-builder.Services.AddAuthentication("tenant")
+builder.Services.AddAuthentication(o =>
+    {
+        o.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        o.DefaultChallengeScheme = "tenant";
+    })
+    .AddCookie()
     .AddPolicyScheme("tenant", "The tenant's provider", o => o.ForwardDefaultSelector = http =>
         http.RequestServices.GetRequiredService<ITenantContext<Guid>>().GetCurrentTenant<AppTenant>()?.SignInScheme
         ?? "entra")
     .AddOpenIdConnect("entra", o => o.CallbackPath = "/signin-entra")
     .AddOpenIdConnect("google", o => o.CallbackPath = "/signin-google");
+```
+
+Protect the cookie, each provider's scheme and the tenant claim as in [Cookies](#cookies). The cookie scheme is shared,
+so nothing else keeps a user of one provider out of another provider's tenants.
+
+The selector needs the tenant while the caller is still anonymous. `ValidateTenantAccessByClaim` refuses an anonymous
+caller, and the sign-in page would then send every tenant to `"entra"`. Here, use a validator that lets anonymous
+callers through, and `RequireAuthorization()` on every endpoint that is not for them:
+
+```csharp
+tenant.ValidateTenantAccess((http, t) =>
+    http.User.Identity?.IsAuthenticated != true ||
+    http.User.HasClaim("tenant_id", t.TenantId.ToString()));
 ```
 
 Give each scheme a callback path of its own. Each can still take settings per tenant, with

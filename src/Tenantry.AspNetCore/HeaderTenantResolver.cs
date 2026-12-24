@@ -14,6 +14,9 @@ namespace Tenantry.AspNetCore;
 public sealed class HeaderTenantResolver(string headerName) : ITenantResolver
 {
     /// <inheritdoc />
+    public bool RequiresUser => false;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
         RequestValues.Single(context.Request.Headers[headerName]);
 }

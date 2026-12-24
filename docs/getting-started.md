@@ -3,7 +3,10 @@
 This guide builds a multi-tenant ASP.NET Core app with EF Core data isolation, starting from an empty project. Without
 ASP.NET Core, read the first two sections, then [Non-HTTP hosts](non-http-hosts.md).
 
-To start from a generated project instead, run `dotnet new install Tenantry.Templates`, then
+The guide keeps every tenant in one database. [Choosing how to isolate tenants](choosing-isolation.md) says when to give
+each its own.
+
+To start from a generated project instead (from 0.8), run `dotnet new install Tenantry.Templates`, then
 `dotnet new tenantry-api -n Orders.Api`. That creates an ASP.NET Core API with EF Core. It takes the tenant from the
 `X-Tenant-Id` header and checks it against the caller's JWT claims. It targets `net10.0`: it builds with the .NET 10
 SDK or later and runs on the .NET 10 runtime.
@@ -18,18 +21,17 @@ dotnet new web -n Orders
 cd Orders
 dotnet add package Tenantry.AspNetCore
 dotnet add package Tenantry.EfCore
-dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version "10.*"   # "11.*" in a net11.0 project
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite --version "11.*"   # "10.*" in a net10.0 project
 ```
 
 `Tenantry.Core` comes with them. Reference it directly only for the core types in a project that has neither. For
 another database, add its EF Core provider in place of SQLite's ([Databases](compatibility.md#databases)).
 
 Tenantry is built for .NET 10 and 11 ([Compatibility](compatibility.md)). Each build of `Tenantry.EfCore` uses the
-EF Core major of its target framework (10.x or 11.x), and the provider must use the same
-major, so the last command pins it. `dotnet new web` targets the SDK's .NET version, shown as `TargetFramework` in
-`Orders.csproj`: `"10.*"` is for net10.0, and a net11.0 project takes `"11.*"`. Without `--version`, NuGet adds the
-newest provider whatever the framework: on net10.0 that is EF Core 11, which is not added (NU1202), and a provider a
-major behind `Tenantry.EfCore` makes the app fail at startup with a `MissingMethodException`.
+EF Core major of its target framework, and the provider must use the same major, so the last command pins it.
+`dotnet new web` targets the SDK's .NET version, shown as `TargetFramework` in `Orders.csproj`. With the .NET 11 SDK that
+is net11.0, which takes `"11.*"`. In a net10.0 project that version is refused (NU1202): use `"10.*"`. A provider a major
+behind `Tenantry.EfCore` installs, and then the app fails at startup with a `MissingMethodException`.
 
 ## 2. Choose your tenant key type
 
@@ -38,6 +40,8 @@ major behind `Tenantry.EfCore` makes the app fail at startup with a `MissingMeth
 and registration. This guide uses `Guid`.
 
 ## 3. Register Tenantry
+
+Replace `Program.cs` with this. Steps 6 to 8 add to it, in order.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -72,7 +76,8 @@ startup without a resolver or a store ([Startup validation](aspnetcore-integrati
 
 ## 4. Mark your tenant-owned entities
 
-An entity is tenant-owned when it implements `ITenantEntity<TKey>`, as the base class `TenantEntity<TKey>` does:
+An entity is tenant-owned when it implements `ITenantEntity<TKey>`, as the base class `TenantEntity<TKey>` does. In a new
+file, `Order.cs`:
 
 ```csharp
 using Tenantry;
@@ -85,12 +90,14 @@ public class Order : TenantEntity<Guid>   // adds a `Guid TenantId { get; set; }
 ```
 
 Leave `TenantId` unset: Tenantry stamps it on insert. Entities that do not implement `ITenantEntity<TKey>` are shared
-by all tenants ([`ITenantEntity`](core-concepts.md#itenantentitytkey)).
+by all tenants ([`ITenantEntity`](core-concepts.md#itenantentitytkey)). To get an error for one you forgot, rather than
+a shared table, see
+[Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned).
 
 ## 5. Keep your DbContext as it is
 
 Your `DbContext` needs no base class, interface or Tenantry calls. Configure it as usual, in any order, including your
-own query filters:
+own query filters. In a new file, `AppDbContext.cs`:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -108,6 +115,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 ```
 
 ## 6. Register the DbContext with `UseTenantry()`
+
+In `Program.cs`, below the `AddTenantry` call.
 
 `UseTenantry()` isolates the context. After `OnModelCreating`, it adds the tenant query filter to every
 `ITenantEntity<Guid>` entity. It also attaches the interceptor that stamps and checks `TenantId` on `SaveChanges`. It
@@ -179,6 +188,7 @@ The rejections have an empty body. Add `builder.Services.AddProblemDetails()` fo
 
 ## Next steps
 
+- Before real tenants use it: the [production checklist](production-checklist.md).
 - Replace the in-memory store with a real one: [Tenant stores](tenant-stores.md).
 - Resolve tenants from subdomains, routes or claims: [Tenant resolution](tenant-resolution.md).
 - Restrict which users may use which tenants: [Access control](access-control.md).

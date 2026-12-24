@@ -10,7 +10,7 @@ Clears everything Tenantry keeps for a tenant when the tenant changes: its cache
 app.MapPost("/admin/tenants/{id}/suspend", async (Guid id, AppDbContext db, ITenantInvalidator<Guid> tenants, CancellationToken ct) =>
 {
     await db.Tenants.Where(t => t.Id == id).ExecuteUpdateAsync(s => s.SetProperty(t => t.IsActive, false), ct);
-    await tenants.InvalidateAsync(id, ct);
+    await tenants.InvalidateAsync(id, CancellationToken.None); // the change is saved, even if the client leaves
 });
 ```
 
@@ -34,7 +34,7 @@ ValueTask InvalidateAllAsync(CancellationToken cancellationToken = default)
 
 Parameters:
 
-- `cancellationToken` `CancellationToken`: Cancels the invalidation.
+- `cancellationToken` `CancellationToken`: Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would leave the old tenant in use.
 
 Returns: `ValueTask`: A task that completes when every handler has run.
 
@@ -54,7 +54,7 @@ ValueTask InvalidateAllLocallyAsync(CancellationToken cancellationToken = defaul
 
 Parameters:
 
-- `cancellationToken` `CancellationToken`: Cancels the invalidation.
+- `cancellationToken` `CancellationToken`: Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would leave the old tenant in use.
 
 Returns: `ValueTask`: A task that completes when every handler that is not a broadcasting one has run.
 
@@ -73,7 +73,7 @@ ValueTask InvalidateAsync(TKey tenantId, CancellationToken cancellationToken = d
 Parameters:
 
 - `tenantId` `TKey`: The id of the tenant that changed.
-- `cancellationToken` `CancellationToken`: Cancels the invalidation.
+- `cancellationToken` `CancellationToken`: Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would leave the old tenant in use.
 
 Returns: `ValueTask`: A task that completes when every handler has run.
 
@@ -96,7 +96,7 @@ ValueTask InvalidateLocallyAsync(TKey tenantId, CancellationToken cancellationTo
 Parameters:
 
 - `tenantId` `TKey`: The id of the tenant that changed.
-- `cancellationToken` `CancellationToken`: Cancels the invalidation.
+- `cancellationToken` `CancellationToken`: Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would leave the old tenant in use.
 
 Returns: `ValueTask`: A task that completes when every handler that is not a broadcasting one has run.
 

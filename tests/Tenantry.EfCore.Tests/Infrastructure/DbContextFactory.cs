@@ -66,7 +66,7 @@ public static class DbContextFactory
         SqliteConnection connection,
         EfCoreIsolationOptions? isolationOptions = null)
         where TContext : DbContext =>
-        new DbContextOptionsBuilder<TContext>()
+        TestDbOptions.For<TContext>()
             .UseSqlite(connection)
             .UseApplicationServiceProvider(Services(tenantContext, isolationOptions))
             .UseTenantry()
@@ -95,7 +95,7 @@ public static class DbContextFactory
         GuidTestTenantContext tenantContext,
         SqliteConnection connection)
     {
-        GuidTestDbContext context = new(new DbContextOptionsBuilder<GuidTestDbContext>()
+        GuidTestDbContext context = new(TestDbOptions.For<GuidTestDbContext>()
             .UseSqlite(connection)
             .UseApplicationServiceProvider(Services(tenantContext))
             .UseTenantry()

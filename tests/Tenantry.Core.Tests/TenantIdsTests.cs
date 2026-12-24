@@ -132,4 +132,73 @@ public sealed class TenantIdsTests
 
         public void Dispose() => CultureInfo.CurrentCulture = _previous;
     }
+
+    [Fact]
+    public void FormatExact_FormatsAnIdItsTypeReadsBack()
+    {
+        var id = Guid.NewGuid();
+
+        TenantIds.FormatExact(id).Should().Be(id.ToString("D"));
+        TenantIds.FormatExact(42).Should().Be("42");
+        TenantIds.FormatExact("acme").Should().Be("acme");
+        TenantIds.FormatExact((short)7).Should().Be("7");
+    }
+
+    [Fact]
+    public void FormatExact_RefusesAKeyTypeThatWritesEveryIdAlike()
+    {
+        FluentActions.Invoking(() => TenantIds.FormatExact(new Unprintable(1)))
+            .Should().Throw<InvalidOperationException>().WithMessage("*Unprintable.TryParse does not read back*ToString()*");
+    }
+
+    // A Vogen value object: its default value equals nothing, itself included.
+    [Fact]
+    public void TheDefaultValueOfAGeneratedId_IsReserved_WhateverItsEqualsSays()
+    {
+        default(GeneratedId).Equals(default).Should().BeFalse();
+
+        TenantIds.IsReserved(default(GeneratedId)).Should().BeTrue();
+        TenantIds.IsReserved(new GeneratedId(Guid.NewGuid())).Should().BeFalse();
+    }
+
+    private sealed class Unprintable(int value) : IEquatable<Unprintable>, IParsable<Unprintable>
+    {
+        private readonly int _value = value;
+
+        public static Unprintable Parse(string s, IFormatProvider? provider) => new(int.Parse(s, provider));
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out Unprintable result)
+        {
+            var parsed = int.TryParse(s, provider, out var value);
+            result = new Unprintable(value);
+            return parsed;
+        }
+
+        public bool Equals(Unprintable? other) => other?._value == _value;
+
+        public override bool Equals(object? obj) => Equals(obj as Unprintable);
+
+        public override int GetHashCode() => _value;
+    }
+
+    private readonly struct GeneratedId(Guid value) : IEquatable<GeneratedId>, IParsable<GeneratedId>
+    {
+        private readonly bool _isInitialized = true;
+        private readonly Guid _value = value;
+
+        public static GeneratedId Parse(string s, IFormatProvider? provider) => new(Guid.Parse(s, provider));
+
+        public static bool TryParse(string? s, IFormatProvider? provider, out GeneratedId result)
+        {
+            var parsed = Guid.TryParse(s, provider, out var value);
+            result = parsed ? new GeneratedId(value) : default;
+            return parsed;
+        }
+
+        public bool Equals(GeneratedId other) => _isInitialized && other._isInitialized && _value == other._value;
+
+        public override bool Equals(object? obj) => obj is GeneratedId other && Equals(other);
+
+        public override int GetHashCode() => _value.GetHashCode();
+    }
 }

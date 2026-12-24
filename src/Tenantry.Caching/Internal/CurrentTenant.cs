@@ -68,7 +68,7 @@ internal sealed class CurrentTenant<TKey>(ITenantContextSetter<TKey> tenantConte
             _tenantContext = tenantContext;
             TenantId = tenant.TenantId;
 
-            var tenantId = TenantIds.Format(TenantId);
+            var tenantId = TenantIds.FormatExact(TenantId);
             Prefix = TenantCacheKeys.TenantPrefix(tenantId);
             Tag = TenantCacheKeys.TenantTag(tenantId);
             Tags = Array.AsReadOnly([Tag, TenantCacheKeys.AllTenantsTag]);

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Tenantry;
 using Tenantry.EfCore;
 using Tenantry.EfCore.Internal;
@@ -62,11 +63,9 @@ public static class TenantryEfCoreTenantBuilderExtensions
     /// Configures the context's options, <em>without</em> a connection string: for example
     /// <c>(sp, options) =&gt; options.UseSqlServer()</c>.
     /// </param>
-    /// <param name="pooled">
-    /// Whether to reuse context instances from a pool, as <c>AddDbContextPool</c> does. A pooled context needs a
-    /// constructor that takes only its options.
+    /// <param name="configureContexts">
+    /// Whether contexts are pooled, and how many are kept: for example <c>contexts =&gt; contexts.Pooled = true</c>.
     /// </param>
-    /// <param name="poolSize">The most contexts the pool keeps for reuse, when <paramref name="pooled"/>.</param>
     /// <returns>The same builder, without its key type: call methods that need it (such as <c>UseConnectionStrings</c>) first.</returns>
     /// <remarks>
     /// <para>
@@ -114,7 +113,7 @@ public static class TenantryEfCoreTenantBuilderExtensions
     ///     .UseStore&lt;AppTenantStore&gt;()
     ///     .UseConnectionStrings(options =&gt;
     ///         options.GetConnectionString = t =&gt; $"Server=db;Database=app_{t.TenantId};Integrated Security=true")
-    ///     .AddDbContextPerTenantDatabase&lt;AppDbContext&gt;((sp, options) =&gt; options.UseSqlServer(), pooled: true));
+    ///     .AddDbContextPerTenantDatabase&lt;AppDbContext&gt;((sp, options) =&gt; options.UseSqlServer(), contexts =&gt; contexts.Pooled = true));
     /// </code>
     /// </example>
     [RequiresUnreferencedCode(EfCoreRequirements.UnreferencedCode)]
@@ -122,15 +121,18 @@ public static class TenantryEfCoreTenantBuilderExtensions
     public static ITenantBuilder AddDbContextPerTenantDatabase<[DynamicallyAccessedMembers(ContextMembers)] TContext>(
         this ITenantBuilder builder,
         Action<IServiceProvider, DbContextOptionsBuilder> configure,
-        bool pooled = false,
-        int poolSize = 1024)
+        Action<TenantDatabaseOptions>? configureContexts = null)
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(poolSize);
 
-        builder.Add(new TenantDatabaseRegistration<TContext>(configure, pooled, poolSize));
+        TenantDatabaseOptions contexts = new();
+        configureContexts?.Invoke(contexts);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contexts.PoolSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contexts.MaxCachedDatabases);
+
+        builder.Add(new TenantDatabaseRegistration<TContext>(configure, contexts));
         return builder;
     }
 
@@ -141,8 +143,7 @@ public static class TenantryEfCoreTenantBuilderExtensions
 
     private sealed class TenantDatabaseRegistration<[DynamicallyAccessedMembers(ContextMembers)] TContext>(
         Action<IServiceProvider, DbContextOptionsBuilder> configure,
-        bool pooled,
-        int poolSize)
+        TenantDatabaseOptions contexts)
         : ITenantRegistration
         where TContext : DbContext
     {
@@ -179,7 +180,7 @@ public static class TenantryEfCoreTenantBuilderExtensions
             services.AddSingleton(sp =>
             {
                 RequireSingletonConnectionStrings<TKey>(services);
-                return new TenantDatabaseContexts<TContext, TKey>(sp, configure, pooled, poolSize);
+                return new TenantDatabaseContexts<TContext, TKey>(sp, configure, contexts);
             });
             services.AddSingleton<IDbContextFactory<TContext>>(sp =>
                 new TenantDatabaseDbContextFactory<TContext, TKey>(sp.GetRequiredService<TenantDatabaseContexts<TContext, TKey>>(), sp));
@@ -202,6 +203,14 @@ public static class TenantryEfCoreTenantBuilderExtensions
                     $"from a singleton, and ITenantConnectionStringProvider<{typeof(TKey).Name}> is registered as " +
                     $"{provider.Lifetime.ToString().ToLowerInvariant()}. Register it as a singleton, or with " +
                     "UseConnectionStrings, and have it create a scope for any scoped service it needs.");
+            }
+
+            if (services.Any(d => d.ServiceType == typeof(IDbContextOptionsConfiguration<TContext>) && d.Lifetime != ServiceLifetime.Singleton))
+            {
+                throw new InvalidOperationException(
+                    $"AddDbContextPerTenantDatabase<{typeof(TContext).Name}> builds its contexts' options once, so " +
+                    $"ConfigureDbContext<{typeof(TContext).Name}> must register a singleton (its default), not a scoped " +
+                    "or transient configuration.");
             }
         }
     }

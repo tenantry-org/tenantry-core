@@ -12,6 +12,9 @@ namespace Tenantry.AspNetCore;
 public sealed class ClaimTenantResolver(string claimType = "tenant_id") : ITenantResolver
 {
     /// <inheritdoc />
+    public bool RequiresUser => true;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         // A token that lists several tenants names none of them as the one to use. One tenant repeated is still one.

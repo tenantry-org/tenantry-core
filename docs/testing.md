@@ -130,6 +130,19 @@ public class TestTenantsApiTests(WebApplicationFactory<Program> app) : IClassFix
 }
 ```
 
+An `OnResolved` or `OnRejected` handler can be tested on its own. Create the context it gets:
+
+```csharp
+using Tenantry.AspNetCore;
+
+TenantRejectedContext<Guid> rejected = new()
+{
+    HttpContext = new DefaultHttpContext(),
+    Reason = TenantRejectionReason.NotFound,
+    StatusCode = StatusCodes.Status404NotFound,
+};
+```
+
 ## EF Core isolation
 
 Test isolation against a relational database. EF Core's documentation advises against its in-memory provider for

@@ -47,7 +47,7 @@ public sealed class ConformanceTests : IDisposable
             tenant.UseConnectionStrings(options => options.GetConnectionString = _ => _acme);
             tenant.ConfigureEfCoreIsolation(options => options.OnMissingTenant = MissingTenantBehavior.Reject);
             tenant.AddDbContextPerTenantDatabase<PerTenantContext>((_, options) => options.UseSqlite());
-            tenant.AddDbContextPerTenantDatabase<PooledPerTenantContext>((_, options) => options.UseSqlite(), pooled: true);
+            tenant.AddDbContextPerTenantDatabase<PooledPerTenantContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = true);
         });
         builder.Services.AddDbContext<ScopedContext>(options => options.UseSqlite(_scoped).UseTenantry());
         builder.Services.AddDbContextPool<PooledContext>(options => options.UseSqlite(_pooled).UseTenantry());

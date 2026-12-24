@@ -10,23 +10,23 @@ public static class TenantryCachingTenantBuilderExtensions
 
 ## Methods
 
-### `IsolateCaches<TKey>(ITenantBuilder<TKey>)`
+### `IsolateCaches<TBuilder>(TBuilder)`
 
 Keys the application's `HybridCache` by tenant: an entry written while a tenant is current is read only while that tenant is current.
 
 ```csharp
-public static ITenantBuilder<TKey> IsolateCaches<TKey>(this ITenantBuilder<TKey> builder) where TKey : IEquatable<TKey>, IParsable<TKey>
+public static TBuilder IsolateCaches<TBuilder>(this TBuilder builder) where TBuilder : ITenantBuilder
 ```
 
 Type parameters:
 
-- `TKey`: The tenant identifier type.
+- `TBuilder`: The type of the builder, which the method returns.
 
 Parameters:
 
-- `builder` [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The tenant builder.
+- `builder` `TBuilder`: The tenant builder.
 
-Returns: [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The same `builder` for chaining.
+Returns: `TBuilder`: The same `builder` for chaining.
 
 Exceptions:
 

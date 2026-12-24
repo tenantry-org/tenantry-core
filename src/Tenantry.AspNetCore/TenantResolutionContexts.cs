@@ -10,17 +10,11 @@ namespace Tenantry.AspNetCore;
 public sealed class TenantResolvedContext<TKey>
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
-    internal TenantResolvedContext(HttpContext httpContext, ITenantDescriptor<TKey> tenant)
-    {
-        HttpContext = httpContext;
-        Tenant = tenant;
-    }
-
     /// <summary>The request.</summary>
-    public HttpContext HttpContext { get; }
+    public required HttpContext HttpContext { get; init; }
 
     /// <summary>The request's tenant, now current.</summary>
-    public ITenantDescriptor<TKey> Tenant { get; }
+    public required ITenantDescriptor<TKey> Tenant { get; init; }
 }
 
 /// <summary>
@@ -35,43 +29,29 @@ public sealed class TenantResolvedContext<TKey>
 public sealed class TenantRejectedContext<TKey>
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
-    internal TenantRejectedContext(
-        HttpContext httpContext,
-        TenantRejectionReason reason,
-        int statusCode,
-        string? identifier,
-        ITenantDescriptor<TKey>? tenant)
-    {
-        HttpContext = httpContext;
-        Reason = reason;
-        StatusCode = statusCode;
-        Identifier = identifier;
-        Tenant = tenant;
-    }
-
     /// <summary>The request.</summary>
-    public HttpContext HttpContext { get; }
+    public required HttpContext HttpContext { get; init; }
 
     /// <summary>Why the request is rejected.</summary>
-    public TenantRejectionReason Reason { get; }
+    public required TenantRejectionReason Reason { get; init; }
 
     /// <summary>
     /// The status code of Tenantry's response, from <see cref="TenantResolutionOptions{TKey}"/>. Change it to send
     /// another.
     /// </summary>
-    public int StatusCode { get; set; }
+    public required int StatusCode { get; set; }
 
     /// <summary>
     /// The identifier the request sent, or <see langword="null"/> when it sent none. It is request input: do not
     /// repeat it in a response without encoding it.
     /// </summary>
-    public string? Identifier { get; }
+    public string? Identifier { get; init; }
 
     /// <summary>
     /// The tenant that was refused, for <see cref="TenantRejectionReason.Inactive"/> and
     /// <see cref="TenantRejectionReason.AccessDenied"/>; otherwise <see langword="null"/>.
     /// </summary>
-    public ITenantDescriptor<TKey>? Tenant { get; }
+    public ITenantDescriptor<TKey>? Tenant { get; init; }
 
     /// <summary>Whether <see cref="HandleResponse"/> was called.</summary>
     public bool IsHandled { get; private set; }

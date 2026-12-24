@@ -10,14 +10,14 @@ public static class TenantryEfCoreTenantBuilderExtensions
 
 ## Methods
 
-### `AddDbContextPerTenantDatabase<TContext>(ITenantBuilder, Action<IServiceProvider, DbContextOptionsBuilder>, bool, int)`
+### `AddDbContextPerTenantDatabase<TContext>(ITenantBuilder, Action<IServiceProvider, DbContextOptionsBuilder>, Action<TenantDatabaseOptions>?)`
 
 Registers `TContext` for a database per tenant: each context is connected to the current tenant's database, through [`ITenantConnectionStringProvider<TKey>`](tenantry-itenantconnectionstringprovider.md), and uses `UseTenantry()`.
 
 ```csharp
 [RequiresUnreferencedCode("EF Core and Tenantry's query filters read entity types through reflection, which trimming can break. See https://aka.ms/efcore-docs-trimming.")]
 [RequiresDynamicCode("EF Core and Tenantry's query filters build code for entity types at run time, which Native AOT does not support.")]
-public static ITenantBuilder AddDbContextPerTenantDatabase<TContext>(this ITenantBuilder builder, Action<IServiceProvider, DbContextOptionsBuilder> configure, bool pooled = false, int poolSize = 1024) where TContext : DbContext
+public static ITenantBuilder AddDbContextPerTenantDatabase<TContext>(this ITenantBuilder builder, Action<IServiceProvider, DbContextOptionsBuilder> configure, Action<TenantDatabaseOptions>? configureContexts = null) where TContext : DbContext
 ```
 
 Type parameters:
@@ -28,8 +28,7 @@ Parameters:
 
 - `builder` [`ITenantBuilder`](tenantry-itenantbuilder.md): The tenant builder, after `UseConnectionStrings` (or another registration of [`ITenantConnectionStringProvider<TKey>`](tenantry-itenantconnectionstringprovider.md)).
 - `configure` `Action<IServiceProvider, DbContextOptionsBuilder>`: Configures the context's options, *without* a connection string: for example `(sp, options) => options.UseSqlServer()`.
-- `pooled` `bool`: Whether to reuse context instances from a pool, as `AddDbContextPool` does. A pooled context needs a constructor that takes only its options.
-- `poolSize` `int`: The most contexts the pool keeps for reuse, when `pooled`.
+- `configureContexts` `Action<TenantDatabaseOptions>`: Whether contexts are pooled, and how many are kept: for example `contexts => contexts.Pooled = true`.
 
 Returns: [`ITenantBuilder`](tenantry-itenantbuilder.md): The same builder, without its key type: call methods that need it (such as `UseConnectionStrings`) first.
 
@@ -53,7 +52,7 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     .UseStore<AppTenantStore>()
     .UseConnectionStrings(options =>
         options.GetConnectionString = t => $"Server=db;Database=app_{t.TenantId};Integrated Security=true")
-    .AddDbContextPerTenantDatabase<AppDbContext>((sp, options) => options.UseSqlServer(), pooled: true));
+    .AddDbContextPerTenantDatabase<AppDbContext>((sp, options) => options.UseSqlServer(), contexts => contexts.Pooled = true));
 ```
 
 ### `ConfigureEfCoreIsolation<TKey>(ITenantBuilder<TKey>, Action<EfCoreIsolationOptions>)`

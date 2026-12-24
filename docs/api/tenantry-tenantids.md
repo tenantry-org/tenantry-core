@@ -13,6 +13,31 @@ public static class TenantIds
 
 ## Methods
 
+### `FormatExact<TKey>(TKey)`
+
+Formats a tenant id as [`TenantIds.Format<TKey>`](tenantry-tenantids.md) does, where the text decides whose data is used: a cache key, or an id sent to another service. Throws when the key type does not read the same id back from it.
+
+```csharp
+public static string FormatExact<TKey>(TKey tenantId) where TKey : IEquatable<TKey>, IParsable<TKey>
+```
+
+Type parameters:
+
+- `TKey`: The tenant identifier type.
+
+Parameters:
+
+- `tenantId` `TKey`: The tenant id.
+
+Returns: `string`: The id as text, which no other tenant's id has.
+
+Exceptions:
+
+- `ArgumentNullException`: `tenantId` is null.
+- `InvalidOperationException`: The key type's `TryParse` does not read the text back as the same id.
+
+A key type that does not override `ToString()` can write every id as the same text, its type name. Every tenant would then share one cache entry.
+
 ### `Format<TKey>(TKey)`
 
 Formats a tenant id with the invariant culture, so it reads the same on every machine: `42`, a GUID's `D` format, or a string as it is.

@@ -63,6 +63,22 @@ public sealed class DatabaseValuesIsolationTests : IDisposable
     }
 
     [Fact]
+    public async Task AQueryLikeEfCoresOwn_InAShapeTenantryDoesNotKnow_IsRefused()
+    {
+        // As a new EF Core version could write the query behind Reload(): one more operator than the shape pinned in
+        // DatabaseValuesQueryShapeTests, which would otherwise keep IgnoreQueryFilters().
+        await using var db = await DbContextFactory.CreateContextAsync(_tenant.As("globex"), _connection);
+
+        await db.Awaiting(d => ((IQueryable<object>)d.Orders).AsNoTracking().IgnoreQueryFilters().TagWith("new")
+                .Where(o => EF.Property<int>(o, "Id") == 1)
+                .Select(o => new object[] { EF.Property<string>(o, "Description") })
+                .ToListAsync())
+            .Should().ThrowAsync<TenantIsolationViolationException>()
+            .Where(e => e.Kind == TenantIsolationViolationKind.ModelConfiguration)
+            .WithMessage("*Reload()*newer*");
+    }
+
+    [Fact]
     public async Task OwnRow_ReloadsItsValues()
     {
         var orderId = await SeedOrderAsync("acme", "stored");

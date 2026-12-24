@@ -70,8 +70,10 @@ jobs:
           FINDINGS: ${{ needs.audit.outputs.findings }}
         run: |
           title="Dependency audit failed"
-          number="$(gh issue list --repo "$REPOSITORY" --state open --author "app/github-actions" --limit 200 \
-            --json number,title | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')"
+          # By REST: gh issue list --author does not find what this workflow's token opened
+          number="$(gh api "repos/$REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -r --arg title "$title" \
+              '[.[] | select(.title == $title and .pull_request == null)][0].number // empty')"
           if [ "$RESULT" = "success" ]; then
             if [ -n "$number" ]; then
               gh issue close "$number" --repo "$REPOSITORY" --comment "The audit passes again: $RUN_URL"

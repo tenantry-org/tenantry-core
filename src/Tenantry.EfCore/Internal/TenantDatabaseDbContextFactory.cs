@@ -17,16 +17,19 @@ internal sealed class TenantDatabaseContexts<
     private readonly ITenantConnectionStringProvider<TKey> _connectionStrings;
     private readonly ITenantContext<TKey> _tenantContext;
     private readonly DbContextOptions<TContext> _options;
-    private readonly PooledDbContextFactory<TContext>? _pool;
+    private readonly TenantDatabaseOptions _contexts;
     private readonly ObjectFactory<TContext>? _activator;
+    private readonly RecentlyUsed<Database> _databases;
+
+    // Contexts created without a connection string, which TenantDatabaseGuard reads when they open a connection.
+    private readonly Lazy<Database> _unconnected;
 
     [RequiresUnreferencedCode(EfCoreRequirements.UnreferencedCode)]
     [RequiresDynamicCode(EfCoreRequirements.DynamicCode)]
     public TenantDatabaseContexts(
         IServiceProvider services,
         Action<IServiceProvider, DbContextOptionsBuilder> configure,
-        bool pooled,
-        int poolSize)
+        TenantDatabaseOptions contexts)
     {
         _connectionStrings = services.GetRequiredService<ITenantConnectionStringProvider<TKey>>();
         _tenantContext = services.GetRequiredService<ITenantContext<TKey>>();
@@ -39,18 +42,48 @@ internal sealed class TenantDatabaseContexts<
         // next, so the application's, such as an audit log, see new entities already stamped.
         builder.AddInterceptors(new TenantDatabaseGuard<TKey>(_tenantContext, _connectionStrings));
         builder.UseTenantry();
+
+        // What services.ConfigureDbContext<TContext>() and AddDbContext-based libraries registered, then the callback, in
+        // the order AddDbContext applies them.
+        foreach (var configuration in services.GetServices<IDbContextOptionsConfiguration<TContext>>())
+        {
+            configuration.Configure(services, builder);
+        }
+
         configure(services, builder);
         _options = builder.Options;
+        _contexts = contexts;
 
-        if (pooled)
-        {
-            _pool = new PooledDbContextFactory<TContext>(_options, poolSize);
-        }
-        else
+        if (!contexts.Pooled)
         {
             _activator = ActivatorUtilities.CreateFactory<TContext>([typeof(DbContextOptions<TContext>)]);
         }
+
+        _databases = new RecentlyUsed<Database>(contexts.MaxCachedDatabases, connectionString => DatabaseWith(OptionsFor(connectionString)));
+        _unconnected = new Lazy<Database>(() => DatabaseWith(_options));
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This constructor carries the annotation.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "This constructor carries the annotation.")]
+        Database DatabaseWith(DbContextOptions<TContext> options) =>
+            new(options, _contexts.Pooled ? new PooledDbContextFactory<TContext>(options, _contexts.PoolSize) : null);
     }
+
+    // The connection string is part of the options, as if the application had passed it to UseNpgsql: a provider that
+    // builds its data source from the options, as Npgsql does for NodaTime and mapped enums, then builds it for this
+    // database. Set on the context afterwards, the string would open a connection without them.
+    private DbContextOptions<TContext> OptionsFor(string connectionString)
+    {
+        DbContextOptionsBuilder<TContext> builder = new(_options);
+        ((IDbContextOptionsBuilderInfrastructure)builder).AddOrUpdateExtension(
+            RelationalOptionsExtension.Extract(_options).WithConnectionString(connectionString));
+        return builder.Options;
+    }
+
+    private Database DatabaseFor(string? connectionString) =>
+        connectionString is null ? _unconnected.Value : _databases.Get(connectionString);
+
+    /// <summary>The options for one tenant database, and its pool when contexts are pooled.</summary>
+    private sealed record Database(DbContextOptions<TContext> Options, PooledDbContextFactory<TContext>? Pool);
 
     /// <summary>A context connected to the current tenant's database.</summary>
     /// <param name="services">
@@ -65,7 +98,8 @@ internal sealed class TenantDatabaseContexts<
         // A provider that reads connection strings only asynchronously is asked when the context first opens a
         // connection (TenantDatabaseGuard), so a scoped context can be injected; only asynchronous calls work on it.
         var connectionString = _connectionStrings.CanGetSynchronously ? _connectionStrings.Get(tenant) : null;
-        return Connect(_pool?.CreateDbContext() ?? New(services), tenant, connectionString);
+        var database = DatabaseFor(connectionString);
+        return Connect(database.Pool?.CreateDbContext() ?? New(services, database.Options), tenant, connectionString);
     }
 
     /// <inheritdoc cref="Create"/>
@@ -73,30 +107,36 @@ internal sealed class TenantDatabaseContexts<
     {
         var tenant = CurrentTenant();
         var connectionString = await _connectionStrings.GetAsync(tenant, cancellationToken).ConfigureAwait(false);
-        var context = _pool is null
-            ? New(services)
-            : await _pool.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var database = DatabaseFor(connectionString);
+        var context = database.Pool is null
+            ? New(services, database.Options)
+            : await database.Pool.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return Connect(context, tenant, connectionString);
     }
 
     // The application service provider is not part of EF Core's internal service provider key, so this reuses the
     // internal services of the options built above.
-    private TContext New(IServiceProvider services) =>
-        _activator!(services, [new DbContextOptionsBuilder<TContext>(_options).UseApplicationServiceProvider(services).Options]);
+    private TContext New(IServiceProvider services, DbContextOptions<TContext> options) =>
+        _activator!(services, [new DbContextOptionsBuilder<TContext>(options).UseApplicationServiceProvider(services).Options]);
 
     private ITenantDescriptor<TKey> CurrentTenant() =>
         _tenantContext.CurrentTenant
         ?? throw new TenantNotResolvedException(
             $"No tenant is current, so there is no tenant database to connect this '{typeof(TContext).Name}' to. " +
-            "Create it during a request (after app.UseTenantry()) or inside a scope from ITenantScopeFactory.");
+            "Create it during a request (after app.UseTenantry()) or inside a scope from ITenantScopeFactory. " +
+            "If your tenant store takes this context, give it one of its own: tenants are found before one is current.");
 
     // A null connection string is read later, when the context opens a connection.
     private static TContext Connect(TContext context, ITenantDescriptor<TKey> tenant, string? connectionString)
     {
         try
         {
-            // Set even when null, so a pooled context never keeps the previous lease's.
-            context.Database.SetConnectionString(connectionString);
+            // The options have the string otherwise. Pooled, such a context may keep the one its previous lease read.
+            if (connectionString is null)
+            {
+                context.Database.SetConnectionString(null);
+            }
+
             TenantDatabaseLeases.Record(context, context.ContextId.Lease, tenant.TenantId, connectionString is null ? tenant : null);
             return context;
         }

@@ -49,11 +49,11 @@ done
 
 # The templates' projects as an application gets them, outside the repository, but without their Tenantry packages, whose
 # dependencies src's restore covers
-for project in templates/content/*/*.csproj; do
+for project in templates/content/*/*.csproj templates/content/*/*/*.csproj; do
   copy="$work/$(basename "$project" .csproj)"
   mkdir "$copy"
   cp nuget.config global.json "$copy/"
-  grep -v 'Include="Tenantry\.' "$project" > "$copy/$(basename "$project")"
+  grep -v 'Include="Tenantry\.\|<ProjectReference' "$project" > "$copy/$(basename "$project")"
   audit "$project" "$copy/$(basename "$project")" -p:TreatWarningsAsErrors=true
 done
 

@@ -66,7 +66,7 @@ public sealed class ExecuteUpdateShapeTests : IDisposable
     // Runs the query on a context without Tenantry's guard and returns the ExecuteUpdate call EF Core compiled.
     private async Task<MethodCallExpression> CaptureExecuteUpdateAsync(Func<IQueryable<Order>, Task> run)
     {
-        var options = new DbContextOptionsBuilder<TestDbContext>().UseSqlite(_connection).AddInterceptors(_capture).Options;
+        var options = TestDbOptions.For<TestDbContext>().UseSqlite(_connection).AddInterceptors(_capture).Options;
         await using TestDbContext db = new(options);
         await db.Database.EnsureCreatedAsync();
 

@@ -25,6 +25,12 @@ the pieces fit together; this reference is for the details of each type and memb
 | [`TenantryAspNetCoreTenantBuilderExtensions`](microsoft-extensions-dependencyinjection-tenantryaspnetcoretenantbuilderextensions.md) | class | Tenantry's ASP.NET Core features on [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): how a request is resolved to a tenant, whether endpoints need one, and who may use it. `app.UseTenantry()` applies them to requests. |
 | [`TenantryServerSideBlazorBuilderExtensions`](microsoft-extensions-dependencyinjection-tenantryserversideblazorbuilderextensions.md) | class | Tenantry's check of each Blazor Server circuit's activity. |
 
+### `Tenantry`
+
+| Type | Kind | Summary |
+|------|------|---------|
+| [`TenantClaimsPrincipalExtensions`](tenantry-tenantclaimsprincipalextensions.md) | class | Records the tenant a user signed in to in the user's claims. |
+
 ### `Tenantry.AspNetCore`
 
 | Type | Kind | Summary |
@@ -141,6 +147,7 @@ For code that extends the package, such as another package that builds on it. An
 |------|------|---------|
 | [`EfCoreIsolationOptions`](tenantry-efcore-efcoreisolationoptions.md) | class | Options for EF Core tenant isolation: the application's, set with `tenant.ConfigureEfCoreIsolation(options => …)`, or one context's, set with `options.UseTenantry(o => …)`. |
 | [`SaveWithoutTransactionBehavior`](tenantry-efcore-savewithouttransactionbehavior.md) | enum | What `SaveChanges` does when `Database.AutoTransactionBehavior` is `Never`, no transaction is open, and some rows it writes are tenant-checked by another of its statements. Set with [`EfCoreIsolationOptions.OnSaveWithoutTransaction`](tenantry-efcore-efcoreisolationoptions.md). |
+| [`TenantDatabaseOptions`](tenantry-efcore-tenantdatabaseoptions.md) | class | How `AddDbContextPerTenantDatabase` creates its contexts. |
 | [`TenantryQueryFilters`](tenantry-efcore-tenantryqueryfilters.md) | class | The names of the query filters Tenantry adds, or gives to an unnamed filter of yours. |
 | [`UnmarkedEntityTypeBehavior`](tenantry-efcore-unmarkedentitytypebehavior.md) | enum | What a context does when its model has tenant-owned entity types and also entity types that are neither tenant-owned nor marked as shared across tenants. Set with [`EfCoreIsolationOptions.OnUnmarkedEntityType`](tenantry-efcore-efcoreisolationoptions.md). |
 

@@ -14,6 +14,15 @@ dotnet new tenantry-worker -n Orders.Worker
 - `tenantry-worker`: a worker service with EF Core that runs each message as the tenant it names, with
   `RunInScopeAsync`, which refuses a tenant the store does not have.
 
+Each creates its database with an EF Core migration, so after you change an entity, run
+`dotnet ef migrations add <Name>`. Add `--tests` for an xUnit project whose test checks that one tenant cannot read,
+change or delete another's rows:
+
+```bash
+dotnet new tenantry-api -n Orders.Api --tests
+cd Orders.Api/Orders.Api.Tests && dotnet test
+```
+
 Each references the Tenantry packages of the same version as the templates; `--TenantryVersion` picks another. The
 projects target `net10.0` and reference Microsoft packages at 10.0.x, so building one needs the .NET 10 SDK or later,
 and running it the .NET 10 runtime, although an older SDK can install the templates and create a project. A coding
