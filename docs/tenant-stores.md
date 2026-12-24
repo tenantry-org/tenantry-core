@@ -93,8 +93,10 @@ tenant out has the tenant's requests rejected as not found instead of inactive. 
 own: a descriptor carries only `TenantId` and `Name`, so keep the status on your own descriptor type.
 
 ```csharp
-public class Tenant : TenantDescriptor<string>
+public class Tenant : ITenantDescriptor<string>
 {
+    public required string TenantId { get; init; }
+    public required string Name { get; set; }
     public bool IsActive { get; set; } = true;   // yours; Tenantry reads it only through your check
 }
 ```
@@ -146,12 +148,12 @@ With [caching](#caching), invalidate a tenant when you suspend it, or it is serv
 ## Managing tenants
 
 Tenantry has no API that adds or changes tenants: they are rows in your own table, so your own code writes them. After
-each change is saved, invalidate the tenant. These endpoints, over the store above, are enough for an admin tool:
+each change is saved, invalidate the tenant. These endpoints, over the `Tenant` above, are enough for an admin tool:
 
 ```csharp
 var admin = app.MapGroup("/admin/tenants").RequireAuthorization("admin").AllowMissingTenant();
 
-admin.MapPost("/", async (NewTenant request, AppDbContext db, CancellationToken ct) =>
+admin.MapPost("/", async (NewTenant request, CatalogDbContext db, CancellationToken ct) =>
 {
     // The id can become part of a host name or a connection string, and must not collide with another's.
     if (!System.Text.RegularExpressions.Regex.IsMatch(request.Id, "^[a-z0-9][a-z0-9-]{1,38}$"))
@@ -165,7 +167,7 @@ admin.MapPost("/", async (NewTenant request, AppDbContext db, CancellationToken 
     return Results.Created($"/admin/tenants/{request.Id}", null);
 });
 
-admin.MapPut("/{id}", async (string id, TenantChange request, AppDbContext db, ITenantInvalidator<string> invalidator, CancellationToken ct) =>
+admin.MapPut("/{id}", async (string id, TenantChange request, CatalogDbContext db, ITenantInvalidator<string> invalidator, CancellationToken ct) =>
 {
     var tenant = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == id, ct);
     if (tenant is null) return Results.NotFound();
@@ -178,6 +180,12 @@ admin.MapPut("/{id}", async (string id, TenantChange request, AppDbContext db, I
     await invalidator.InvalidateAsync(id, CancellationToken.None);
     return Results.NoContent();
 });
+
+// The context that holds your tenants table, and the one your store reads.
+public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbContext(options)
+{
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+}
 
 public sealed record NewTenant(string Id, string Name);
 public sealed record TenantChange(string Name, bool IsActive);
