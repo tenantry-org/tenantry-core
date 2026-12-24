@@ -126,6 +126,11 @@ see why a branch would wait, run
 
 Workflows on pull requests from forks run only once a maintainer approves them.
 
+## Licence of contributions
+
+Tenantry is licensed under [Apache-2.0](LICENSE). As section 5 of that licence says, what you submit for inclusion is
+under the same terms, unless you say otherwise. Submit only work you have the right to license so.
+
 ## Commit signing
 
 Signed commits are welcome if you have signing set up

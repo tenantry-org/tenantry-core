@@ -41,6 +41,9 @@ changes is how the context is registered, and the data has to be copied. So:
 - Prefer `Guid` keys for your rows. With generated `int` keys, two tenants' databases hold the same ids, and merging them
   means renumbering.
 
+With Tenantry Pro's mixed mode, [Moving a tenant](https://tenantry.dev/docs/pro/moving-a-tenant) has the steps and the SQL
+to take one tenant from the shared database to its own.
+
 ## See also
 
 - [EF Core integration](efcore-integration.md): a shared database, and [a database per tenant](efcore-integration.md#database-per-tenant)

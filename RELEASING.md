@@ -354,6 +354,10 @@ The jobs run in the `automation` environment, which has no required reviewers, a
 holds the app's client ID in the variable `AUTOMATION_APP_CLIENT_ID`. A job that may act as the app runs nothing it
 restored or built, and nothing from a pull request.
 
+If an account or key these settings rely on is lost or leaked, follow Tenantry Pro's
+[If an account or key is lost](https://github.com/tenantry-org/tenantry-pro/blob/master/RELEASE-CHECKLIST.md#if-an-account-or-key-is-lost),
+which covers both repositories.
+
 ## After any release
 
 - On the release branch, set `TenantryPackageBaseline` in `Directory.Build.props` to the version just released, unless
