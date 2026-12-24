@@ -122,8 +122,9 @@ the current tenant's id from `ITenantContext<TKey>`. The rule is info by default
 
 ## TNY1004
 
-`AddDbContext`, `AddDbContextPool`, `AddDbContextFactory` or `AddPooledDbContextFactory` registers a context that has
-tenant-owned entities, and its options do not call `UseTenantry()`. Without it no tenant filter, `TenantId` stamping
+A registration of a context that has tenant-owned entities does not call `UseTenantry()` on its options. The rule reads
+`AddDbContext`, `AddDbContextPool`, `AddDbContextFactory` and `AddPooledDbContextFactory`, a provider's own such as
+`AddSqlServer<TContext>` and `AddNpgsql<TContext>`, and .NET Aspire's such as `AddNpgsqlDbContext<TContext>`. Without it no tenant filter, `TenantId` stamping
 or write check applies, so every tenant reads and changes every tenant's rows, and nothing fails or logs at run time.
 
 ```csharp no-compile
@@ -131,12 +132,15 @@ or write check applies, so every tenant reads and changes every tenant's rows, a
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
 ```
 
-Add `.UseTenantry()` to the options. `AddDbContextPerTenantDatabase` applies `UseTenantry()` itself and is not
+Add `.UseTenantry()` to the options. A registration that takes a connection string takes them in another argument, such
+as `configureDbContextOptions` in Aspire
+([.NET Aspire and provider shortcuts](efcore-integration.md#net-aspire-and-provider-shortcuts)).
+`AddDbContextPerTenantDatabase` applies `UseTenantry()` itself and is not
 reported.
 
 A context has tenant-owned entities when it, or a base context, has a `DbSet<T>` of one or maps one with
 `modelBuilder.Entity<T>()` in its methods. A type mapped only in an `IEntityTypeConfiguration<T>`, or reached only
-through a navigation, is not seen.
+through a navigation, is not seen. Nor is one that a context in another project maps without a `DbSet<T>`.
 
 The rule reports a registration only when it can see everything the options do. It stays silent when:
 
@@ -148,14 +152,15 @@ The rule reports a registration only when it can see everything the options do. 
 - the context, or a base context, has an `OnConfiguring` that calls `UseTenantry()`, passes the builder on in the same
   way, or is in another assembly;
 - another registration of the context, or a `ConfigureDbContext<TContext>`, in the same project calls `UseTenantry()`;
-- the context is declared in another project, whose own registration may call `UseTenantry()`;
-- the registration has no options, is in generated code, or is in a generic method whose context type the rule cannot
+- the registration is a method of another project of the solution, or of a package that references `Tenantry.EfCore`;
+- the registration is one of EF Core's without options, and the context has no `OnConfiguring`;
+- the registration is in generated code, or is in a generic method whose context type the rule cannot
   tell.
 
 It reports these cases anyway:
 
-- A context declared in the same project, when only a library's `ConfigureDbContext<TContext>` helper applies
-  `UseTenantry()`. Add `.UseTenantry()` to the registration too, which is harmless: `UseTenantry()` returns at once
+- A context whose `UseTenantry()` is only in another project: in that project's own registration of it, as when a test
+  replaces the provider, or in a library's `ConfigureDbContext<TContext>` helper. Add `.UseTenantry()` to the registration too, which is harmless: `UseTenantry()` returns at once
   when the options already have it.
 - Options that pass or store the builder inside an array, a tuple or a `params object[]`, through reflection, or as a
   method group to a framework or third-party method. Suppress the warning there.

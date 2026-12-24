@@ -94,7 +94,7 @@ public sealed class IgnoreWarningsTests
         var act = () => services.AddTenantry<string>(tenant => tenant.IgnoreWarnings(TenantryWarnings.StringTenantIdCollation, eventId));
 
         act.Should().Throw<ArgumentException>()
-            .WithMessage($"Tenantry cannot ignore event {eventId}. IgnoreWarnings accepts 2007 and 2008 " +
+            .WithMessage($"Tenantry cannot ignore event {eventId}. IgnoreWarnings accepts 2007, 2008, 2010 " +
                 "(TenantryWarnings) and the ids an integration registered before it was called (none). The " +
                 "documentation's diagnostics page says how each other warning is turned off.*")
             .Which.ParamName.Should().Be("eventIds");
@@ -132,7 +132,7 @@ public sealed class IgnoreWarningsTests
         });
 
         act.Should().Throw<ArgumentException>()
-            .WithMessage("Tenantry cannot ignore event 10003. IgnoreWarnings accepts 2007 and 2008 (TenantryWarnings) " +
+            .WithMessage("Tenantry cannot ignore event 10003. IgnoreWarnings accepts 2007, 2008, 2010 (TenantryWarnings) " +
                 "and the ids an integration registered before it was called (10001, 10002).*");
     }
 

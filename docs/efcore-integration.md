@@ -59,6 +59,22 @@ an exception naming the call to add. It does not work with a compiled model (`do
 `UseInternalServiceProvider`, or options that replace `IModelCustomizer`
 ([`UseTenantry`](api/microsoft-entityframeworkcore-tenantrydbcontextoptionsbuilderextensions.md)).
 
+### .NET Aspire and provider shortcuts
+
+Aspire's client integrations and the providers' own shortcuts add the provider themselves, and take the rest of the
+options in a callback. Call `UseTenantry()` there:
+
+```csharp no-compile
+// Aspire.Npgsql.EntityFrameworkCore.PostgreSQL; AddSqlServerDbContext and the others take the same argument.
+builder.AddNpgsqlDbContext<AppDbContext>("appdb", configureDbContextOptions: options => options.UseTenantry());
+
+// The provider's own shortcut.
+builder.Services.AddSqlServer<AppDbContext>(connectionString, optionsAction: options => options.UseTenantry());
+```
+
+Both compile and run without it, with no isolation at all, which the build reports as warning
+[TNY1004](analyzers.md#tny1004).
+
 ## Read isolation: the global query filter
 
 `db.Orders.ToListAsync()` returns only the current tenant's rows. With no tenant current, it returns none. Other

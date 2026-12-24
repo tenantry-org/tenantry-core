@@ -76,6 +76,18 @@ joins the `## Release 0.8.0` table, which the analyzer accepts, rather than a se
 workflow refuses a tag whose section is missing from `origin/master`. The first candidate's section reaches `master` as
 the cherry-pick in step 4 above, so push `master` before its tag, as for a new minor.
 
+### Before 1.0
+
+1.0 freezes the API until 2.0, so review it before the first 1.0 candidate, together with Tenantry.Pro's:
+
+- Read every public type and member in `docs/api` once. Make internal what only Tenantry's packages use, and rename what
+  reads badly, while a break still costs little.
+- Check the list of interfaces applications implement in
+  [Compatibility](docs/compatibility.md#api-stability) against `docs/api`. Each gains only members with a default
+  implementation from then on.
+- Delete what is obsolete, empty every `src/*/CompatibilitySuppressions.xml`, and set `TenantryPackageBaseline` to
+  1.0.0 once it is released.
+
 ## A patch
 
 1. Fix it on `master` first, in a pull request as usual, unless the code is gone there. Before cherry-picking the fix

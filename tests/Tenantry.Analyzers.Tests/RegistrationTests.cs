@@ -599,7 +599,7 @@ public sealed class RegistrationTests
             ]);
 
     [Fact]
-    public Task AContextDeclaredInAnotherProject_IsReportedOnlyOnEfCore8() =>
+    public Task AContextDeclaredInAnotherProject_IsReported_UnlessThisProjectCallsUseTenantryForIt() =>
         Verify.AnalyzerWithLibrariesAsync<ContextWithoutUseTenantryAnalyzer>(
             """
             using Microsoft.EntityFrameworkCore;
@@ -607,15 +607,14 @@ public sealed class RegistrationTests
 
             public static class TestStartup
             {
-                // A test project re-registering the application's context; from EF Core 9 the application's own
-                // registration, which this project cannot see, still adds UseTenantry().
-                public static void Register(IServiceCollection services) =>
-                    REGISTRATION;
+                public static void Register(IServiceCollection services)
+                {
+                    {|TNY1004:services.AddDbContext<Data.AppDbContext>(options => options.EnableSensitiveDataLogging())|};
+                    services.AddDbContext<Data.ReportsDbContext>(options => options.UseTenantry());
+                    services.AddDbContext<Data.ReportsDbContext>(options => options.EnableSensitiveDataLogging());
+                }
             }
-            """.Replace(
-                "REGISTRATION",
-                "services.AddDbContext<Data.AppDbContext>(options => options.EnableSensitiveDataLogging())",
-                StringComparison.Ordinal),
+            """,
             [
                 new("Data", """
                     using System;
@@ -630,6 +629,11 @@ public sealed class RegistrationTests
                     }
 
                     public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+                    {
+                        public DbSet<Order> Orders => Set<Order>();
+                    }
+
+                    public class ReportsDbContext(DbContextOptions<ReportsDbContext> options) : DbContext(options)
                     {
                         public DbSet<Order> Orders => Set<Order>();
                     }
@@ -829,7 +833,7 @@ public sealed class RegistrationTests
             """);
 
     [Fact]
-    public Task AnotherRegistrationOfTheSameContextWithUseTenantry_ClearsIt_FromEfCore9() =>
+    public Task AnotherRegistrationOfTheSameContextWithUseTenantry_ClearsIt() =>
         Verify.AnalyzerAsync<ContextWithoutUseTenantryAnalyzer>(Model + """
             public static class Startup
             {
@@ -1014,6 +1018,124 @@ public sealed class RegistrationTests
             {
                 public static void Register(IServiceCollection services) =>
                     services.AddDbContext<CatalogDbContext>(options => options.EnableSensitiveDataLogging());
+            }
+            """);
+
+    // The library stands in for a provider's own registrations and .NET Aspire's.
+    [Fact]
+    public Task ALibrarysOwnRegistration_IsReported_UnlessTheOptionsItTakesCallUseTenantry() =>
+        Verify.AnalyzerWithLibrariesAsync<ContextWithoutUseTenantryAnalyzer>(Model.Replace("using System;", "using System;\nusing Provider;", StringComparison.Ordinal) + """
+            public static class Startup
+            {
+                public static void Register(IServiceCollection services)
+                {
+                    {|TNY1004:services.AddProvider<AppDbContext>("connection")|};
+                    {|TNY1004:services.AddProvider<ReportsDbContext>("connection", provider => { }, options => options.EnableSensitiveDataLogging())|};
+                    {|TNY1004:services.AddProviderDbContext<BillingDbContext>("name", optionsAction: null)|};
+                    services.AddProvider<AuditDbContext>("connection", null, options => options.UseTenantry());
+                    services.AddProviderDbContext<LedgerDbContext>("name", optionsAction: options => options.UseTenantry());
+                    services.AddProviderDbContext<JournalDbContext>("name");
+                    services.ConfigureDbContext<JournalDbContext>(options => options.UseTenantry());
+
+                    services.EnrichProviderDbContext<ArchiveDbContext>();
+                    services.AddProviderDbContextCheck<ArchiveDbContext>();
+                }
+            }
+            """,
+            [
+                new("Provider", """
+                    using System;
+                    using Microsoft.EntityFrameworkCore;
+                    using Microsoft.Extensions.DependencyInjection;
+
+                    namespace Provider;
+
+                    public class ProviderOptionsBuilder;
+
+                    public static class ProviderExtensions
+                    {
+                        public static IServiceCollection AddProvider<TContext>(
+                            this IServiceCollection services,
+                            string connection,
+                            Action<ProviderOptionsBuilder>? provider = null,
+                            Action<DbContextOptionsBuilder>? options = null)
+                            where TContext : DbContext => services;
+
+                        public static void AddProviderDbContext<TContext>(
+                            this IServiceCollection services,
+                            string name,
+                            Action<ProviderOptionsBuilder>? settings = null,
+                            Action<DbContextOptionsBuilder>? optionsAction = null)
+                            where TContext : DbContext
+                        {
+                        }
+
+                        public static void EnrichProviderDbContext<TContext>(this IServiceCollection services, Action<DbContextOptionsBuilder>? options = null)
+                            where TContext : DbContext
+                        {
+                        }
+
+                        public static void AddProviderDbContextCheck<TContext>(this IServiceCollection services, Func<TContext, bool>? check = null)
+                            where TContext : DbContext
+                        {
+                        }
+                    }
+                    """, ReferencesTenantry: false),
+            ]);
+
+    // Another project's helper, which may apply UseTenantry() itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AnotherProjectsOwnRegistration_IsNotReported(bool asReferenceAssembly) =>
+        Verify.AnalyzerWithLibrariesAsync<ContextWithoutUseTenantryAnalyzer>(Model + """
+            public static class Startup
+            {
+                public static void Register(IServiceCollection services) =>
+                    Data.DataExtensions.AddTenantDbContext<AppDbContext>(services, options => options.EnableSensitiveDataLogging());
+            }
+            """,
+            [
+                new("Data", """
+                    using System;
+                    using Microsoft.EntityFrameworkCore;
+                    using Microsoft.Extensions.DependencyInjection;
+
+                    namespace Data;
+
+                    public static class DataExtensions
+                    {
+                        public static void AddTenantDbContext<TContext>(this IServiceCollection services, Action<DbContextOptionsBuilder> options)
+                            where TContext : DbContext =>
+                            services.AddDbContext<TContext>(builder => options(builder.UseTenantry()));
+                    }
+                    """, AsReferenceAssembly: asReferenceAssembly),
+            ]);
+
+    [Fact]
+    public Task ARegistrationWithoutOptions_IsReported_WhenTheContextsOwnOnConfiguringDoesNotCallUseTenantry() =>
+        Verify.AnalyzerAsync<ContextWithoutUseTenantryAnalyzer>(Model + """
+            public class ConfiguredDbContext : DbContext
+            {
+                public DbSet<Order> Orders => Set<Order>();
+
+                protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.EnableDetailedErrors();
+            }
+
+            public class IsolatedDbContext : DbContext
+            {
+                public DbSet<Order> Orders => Set<Order>();
+
+                protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseTenantry();
+            }
+
+            public static class Startup
+            {
+                public static void Register(IServiceCollection services)
+                {
+                    {|TNY1004:services.AddDbContext<ConfiguredDbContext>()|};
+                    services.AddDbContext<IsolatedDbContext>();
+                }
             }
             """);
 

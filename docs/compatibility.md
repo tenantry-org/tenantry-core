@@ -79,6 +79,26 @@ compares ids under it. SQL Server's and MySQL's defaults ignore case
 CI checks that every minimum is a version the tests run against. A weekly job runs the whole test suite with every
 dependency at the newest version it allows.
 
+## API stability
+
+Until 1.0, a minor release may break the API, and its changelog starts with what to change. From 1.0, only a major
+release does, by [Semantic Versioning](https://semver.org).
+
+These interfaces are for your code to implement, so from 1.0 a minor release adds to them only members with a default
+implementation:
+
+- `ITenantStore<TKey>`, `ITenantDescriptor<TKey>`, `ITenantEntity<TKey>`, `ITenantActivityValidator<TKey>`,
+  `ITenantConnectionStringProvider<TKey>` and `ITenantInvalidationHandler<TKey>`;
+- `ITenantResolver` and `ITenantAccessValidator<TKey>`;
+- for packages that build on Tenantry: `ITenantRegistration`, `ITenantKeyTypeVisitor<TResult>`,
+  `ITenantModelContributor` and `ITenantDbContextOptionsContributor`.
+
+Tenantry implements the others, such as `ITenantBuilder<TKey>`, `ITenantContext<TKey>` and `ITenantScopeFactory<TKey>`,
+and a minor release may add members to them. A mocking library's substitute keeps working; a class of your own that
+implements one needs the new member.
+
+The ids of log events and analyzer rules keep their meaning too. Their messages are for people and may change.
+
 ## Supported versions
 
 Fixes other than security fixes go only into the latest minor version. Security fixes go into it too, and until 1.0
