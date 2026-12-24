@@ -108,9 +108,8 @@ SQL Server's and MySQL's default collations ignore case, and MySQL's also ignore
 spaces whatever the collation. PostgreSQL compares exactly by default, but not on a `citext` column or under a
 nondeterministic collation.
 
-`Guid` or `int` keys avoid the question. So does a binary collation on `TenantId` (`UseCollation`, or
-`ForMySQLHasCollation` with Oracle's MySQL provider, which does not apply `UseCollation`), except that SQL Server still
-ignores trailing spaces. A store that reads tenants from a table keyed by the id, under the same collation, keeps ids
+`Guid` or `int` keys avoid the question. So does a binary collation on `TenantId` (`UseCollation`), except that
+SQL Server still ignores trailing spaces. A store that reads tenants from a table keyed by the id, under the same collation, keeps ids
 apart: the key refuses a second id the collation takes for the first. `UseInMemoryStore` refuses two `string` ids that
 differ only in case; other collisions (accents, trailing spaces, `ß` and `ss` under some collations) are yours to
 avoid. A store of your own over configuration or another service guarantees nothing.

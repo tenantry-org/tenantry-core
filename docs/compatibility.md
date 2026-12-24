@@ -41,15 +41,13 @@ These combinations run the write-isolation suite against a real database on ever
 | SQL Server 2022 | `Microsoft.EntityFrameworkCore.SqlServer` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
 | PostgreSQL 16 | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, 11.0.0 | .NET 10, 11 | Tested |
 | MySQL 8.4 | `Microting.EntityFrameworkCore.MySql` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
-| MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) 10.0.9 | .NET 10 | Tested |
-| MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) | .NET 11 | Not tested (only a preview, built against an EF Core 11 preview) |
-
-Oracle's provider and its driver, `MySql.Data`, are licensed under GPL-2.0 with Oracle's Universal FOSS Exception.
-Shipping them inside software that customers install, under a licence of your own, may need a commercial licence from
-Oracle. Running them on your own servers distributes nothing. Tenantry's packages depend on neither.
 
 `Microting.EntityFrameworkCore.MySql` is a maintained fork of `Pomelo.EntityFrameworkCore.MySql`, which has no release for
 EF Core 10 or later. It keeps Pomelo's API and its MIT licence.
+
+Oracle's provider for MySQL, `MySql.EntityFrameworkCore`, is not supported. Tenantry is not tested with it and does not
+log [warning 2007](efcore-integration.md#string-tenant-ids-and-the-databases-collation) for it, and Tenantry Pro refuses
+it. Use Microting's instead.
 
 Each framework runs the suite with its own EF Core version. MariaDB is not tested.
 
@@ -135,6 +133,6 @@ Each week two more runs report what has changed since, so they find a break soon
 
 - The newest release of each provider within its major, against the pinned images. It runs with the newest ADO.NET
   driver an application can update to: Npgsql and MySqlConnector in the major
-  their provider supports, `Microsoft.Data.SqlClient` and `MySql.Data` at their newest release.
+  their provider supports, and `Microsoft.Data.SqlClient` at its newest release.
 - The pinned packages against the newest server releases: SQL Server 2025, the latest PostgreSQL and MySQL releases,
   and MySQL's long-term support release.

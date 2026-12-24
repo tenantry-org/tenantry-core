@@ -174,8 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Warning 2007, `StringTenantIdCollation`, in `Tenantry.EfCore`: with `string` tenant ids on SQL Server or MySQL, a
   model with tenant-owned tables where neither the `TenantId` column, the table nor the model sets a collation is
   logged once as it is built, naming those tables. The database's default collation there ignores case, so tenants
-  `acme` and `ACME` would read and change each other's rows. Any collation the provider applies (with Oracle's MySQL
-  provider, only `ForMySQLHasCollation`, as it does not apply `UseCollation`), or
+  `acme` and `ACME` would read and change each other's rows. Any collation, or
   `IgnoreWarnings(TenantryWarnings.StringTenantIdCollation)`, turns it off. See
   [String tenant ids](docs/efcore-integration.md#string-tenant-ids-and-the-databases-collation).
 - The EF Core guide shows a second database per tenant beside the one `AddDbContextPerTenantDatabase` connects, through
@@ -208,6 +207,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RequireTenantByDefault()` no longer applies to the page `UseExceptionHandler("/error")` or
   `UseStatusCodePagesWithReExecute` runs for a failed request. That page was refused, so a server error reached the client
   as `400 Tenant required`.
+- Oracle's MySQL provider, `MySql.EntityFrameworkCore`, is no longer supported or tested. Move to
+  `Microting.EntityFrameworkCore.MySql`, which is MIT-licensed and supports EF Core 10 and 11: call `UseMySql` with your
+  server's version instead of `UseMySQL`. In your migrations, replace `MySQL:ValueGenerationStrategy`,
+  `MySQL:Charset` and `MySQLValueGenerationStrategy` with `MySql:ValueGenerationStrategy`, `MySql:CharSet` and
+  `MySqlValueGenerationStrategy`. Then add a migration to see whether the providers map any column differently
+  ([Compatibility](docs/compatibility.md#databases)).
 - The packages target net10.0 and net11.0. The net8.0 and net9.0 builds are gone, and with them the EF Core 8 and 9
   code paths, the tests on Pomelo's MySQL provider (which has no EF Core 10 release), and the .NET 8 and 9 floors of
   `Microsoft.Extensions.*`, EF Core and ASP.NET Core.

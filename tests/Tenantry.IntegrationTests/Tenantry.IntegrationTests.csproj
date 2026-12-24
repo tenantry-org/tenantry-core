@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- Needs Docker: the tests run against SQL Server, PostgreSQL and MySQL containers, one per database for each
-       framework's run (Providers/ProviderFixtures.cs). Every target framework runs them with its EF Core version's providers;
-       net11.0 leaves out Oracle's MySQL provider, which has only a preview built against an EF Core 11 preview. -->
+       framework's run (Providers/ProviderFixtures.cs). Every target framework runs them with its EF Core version's providers. -->
   <PropertyGroup>
     <!-- One framework at a time, so that one container per database runs at a time -->
     <TestTfmsInParallel>false</TestTfmsInParallel>
@@ -31,20 +30,11 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
-  <!-- Oracle's MySQL provider has no EF Core 11 release -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="MySql.EntityFrameworkCore" />
-  </ItemGroup>
-
   <!-- The latest dependency lane only: the providers' ADO.NET drivers at their newest (Directory.Packages.props) -->
   <ItemGroup Condition="'$(LatestDependencies)' == 'true' And '$(TargetFramework)' != 'net11.0'">
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(LatestDependencies)' == 'true' And '$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="MySqlConnector" />
-    <PackageReference Include="MySql.Data" />
   </ItemGroup>
 
   <!-- The SecureApi sample targets net10.0 -->
@@ -55,10 +45,6 @@
 
   <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
     <Compile Remove="SecureApiTests.cs" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <Compile Remove="Providers/OracleMySqlProviderTests.cs" />
   </ItemGroup>
 
   <!-- The pinned database images, which ContainerImages.cs reads and Dependabot maintains -->

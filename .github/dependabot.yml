@@ -45,8 +45,6 @@ updates:
       - dependency-name: "Microsoft.Extensions.Logging.Abstractions"
       - dependency-name: "Microsoft.Extensions.Options"
       - dependency-name: "Microting.EntityFrameworkCore.MySql"
-      - dependency-name: "MySql.Data"
-      - dependency-name: "MySql.EntityFrameworkCore"
       - dependency-name: "MySqlConnector"
       - dependency-name: "Npgsql"
       - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
