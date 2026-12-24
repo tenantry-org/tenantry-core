@@ -6,7 +6,19 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!--#if (tests) -->
   <ItemGroup>
+    <!-- The tests are a project of their own, in a folder of this one -->
+    <Compile Remove="TenantryWorker.Tests/**" />
+    <Content Remove="TenantryWorker.Tests/**" />
+    <None Remove="TenantryWorker.Tests/**" />
+    <EmbeddedResource Remove="TenantryWorker.Tests/**" />
+  </ItemGroup>
+  <!--#endif -->
+
+  <ItemGroup>
+    <!-- For dotnet ef, which adds migrations; not part of the published application -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12" PrivateAssets="all" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageReference Include="Tenantry.EfCore" Version="TENANTRY_VERSION" />

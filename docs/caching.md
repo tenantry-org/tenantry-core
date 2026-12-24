@@ -128,6 +128,8 @@ every tenant and leaves shared entries.
 - The output cache's in-memory store (the default) is per instance too. A store shared between instances shares the
   eviction.
 - `ITenantDistributedCache` entries cannot be removed by tag: they expire.
+- An entry that `GetOrCreateAsync` is building while you invalidate the tenant is stored afterwards, with the old data,
+  and served until it expires. Save the change before you invalidate, and keep entries that must follow it short-lived.
 
 ## Details
 

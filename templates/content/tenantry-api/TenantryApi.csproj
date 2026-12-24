@@ -6,10 +6,22 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!--#if (tests) -->
+  <ItemGroup>
+    <!-- The tests are a project of their own, in a folder of this one -->
+    <Compile Remove="TenantryApi.Tests/**" />
+    <Content Remove="TenantryApi.Tests/**" />
+    <None Remove="TenantryApi.Tests/**" />
+    <EmbeddedResource Remove="TenantryApi.Tests/**" />
+  </ItemGroup>
+  <!--#endif -->
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <!-- Microsoft.IdentityModel.Tokens, which JwtBearer brings, allows the vulnerable Microsoft.Bcl.Cryptography 10.0.2: raise it -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- For dotnet ef, which adds migrations; not part of the published application -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12" PrivateAssets="all" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
     <PackageReference Include="Tenantry.AspNetCore" Version="TENANTRY_VERSION" />
     <PackageReference Include="Tenantry.EfCore" Version="TENANTRY_VERSION" />

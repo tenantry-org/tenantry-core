@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -51,7 +53,7 @@ internal sealed class TenantOutputCachePolicy<TKey>(ITenantContext<TKey> tenantC
         // A tenant's responses, and those for no tenant, vary by different keys, so no tenant id can name the latter.
         if (tenantContext.CurrentTenant is { } tenant)
         {
-            var tenantId = TenantIds.Format(tenant.TenantId);
+            var tenantId = TenantIds.FormatExact(tenant.TenantId);
             context.CacheVaryByRules.VaryByValues[TenantKey] = tenantId;
             context.Tags.Add(TenantTag(tenantId));
             context.Tags.Add(AllTenantsTag);
@@ -99,7 +101,7 @@ internal sealed class TenantOutputCacheInvalidation<TKey>(IServiceProvider servi
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
     public ValueTask InvalidateAsync(TKey tenantId, CancellationToken cancellationToken) =>
-        Evict(TenantOutputCachePolicy<TKey>.TenantTag(TenantIds.Format(tenantId)), cancellationToken);
+        Evict(TenantOutputCachePolicy<TKey>.TenantTag(TenantIds.FormatExact(tenantId)), cancellationToken);
 
     public ValueTask InvalidateAllAsync(CancellationToken cancellationToken) =>
         Evict(TenantOutputCachePolicy<TKey>.AllTenantsTag, cancellationToken);
@@ -108,4 +110,17 @@ internal sealed class TenantOutputCacheInvalidation<TKey>(IServiceProvider servi
         services.GetService(typeof(IOutputCacheStore)) is IOutputCacheStore store
             ? store.EvictByTagAsync(tag, cancellationToken)
             : ValueTask.CompletedTask;
+}
+
+/// <summary>Registers the output cache's isolation for the builder's key type.</summary>
+internal sealed class TenantOutputCacheRegistration : ITenantRegistration
+{
+    public static TenantOutputCacheRegistration Instance { get; } = new();
+
+    public void Apply<TKey>(ITenantBuilder<TKey> tenant)
+        where TKey : IEquatable<TKey>, IParsable<TKey>
+    {
+        tenant.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<OutputCacheOptions>, TenantOutputCacheSetup<TKey>>());
+        tenant.Services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantInvalidationHandler<TKey>, TenantOutputCacheInvalidation<TKey>>());
+    }
 }

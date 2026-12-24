@@ -18,8 +18,10 @@ where TKey : IEquatable<TKey>, IParsable<TKey>
 Tenantry writes an id as text with `IFormattable.ToString(null, CultureInfo.InvariantCulture)`, or `ToString()` for a
 type that is not `IFormattable`, and reads it back with `Parse`. A key type of your own, such as a strongly typed id,
 must read back what it writes: a `record struct` that does not override `ToString()` writes
-`TenantId { Value = … }`, which its `Parse` does not read. Tenantry.Http refuses to send such an id, and a job or
-message that carries one resolves no tenant.
+`TenantId { Value = … }`, which its `Parse` does not read. A class that does not override it writes the same text for
+every id, so all tenants would share one cache entry. Tenantry.Http refuses to send an id that does not read back, and
+`IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse to use one as a key
+(`InvalidOperationException`). A job or message that carries one resolves no tenant.
 
 An application has one key type, used by its entities, store and registration. Calling `AddTenantry` with a second
 one throws. An entity that implements `ITenantEntity<string>` in a `Guid` application fails its model's first query or
@@ -192,6 +194,11 @@ your caller, and concurrent requests never see each other's tenant. `ITenantCont
 
 - Make a tenant current (`MakeCurrent`, or `ITenantScopeFactory.CreateScope`) in the method that does the work. A tenant
   made current inside an `async` helper is not current for the helper's caller.
+- In a singleton, keep the `ITenantContext<TKey>`, never a value read from it. A `CurrentTenantId` read in the
+  constructor is the first tenant's for the life of the process, so every later tenant would get that one's data.
+- Do not hold a scope open across a `yield return`. An `async` iterator loses the tenant after its first `yield`, and an
+  ordinary one leaves its tenant current in the code that reads it. Collect the results inside the scope and return
+  them, or make the tenant current where they are read.
 - A `Task.Run(...)` started inside a scope inherits the tenant it had then. For work that runs after the scope is
   disposed, capture the tenant id and run the work by id ([Non-HTTP hosts](non-http-hosts.md)).
 
@@ -230,7 +237,8 @@ registration rules:
 
 - Every builder method returns the builder, so calls chain. Three return it without its key type:
   `UseResolver<TResolver>()`, `ValidateTenantAccess<TValidator>()` and `AddDbContextPerTenantDatabase<TContext>()`.
-  Put them last in a chain, or make each call a statement of its own:
+  After one of them, the methods whose own parameters use the key type, such as `UseStore<TStore>()`, do not compile.
+  Call those first, or make each call a statement of its own:
 
   ```csharp
   builder.Services.AddTenantry<Guid>(tenant =>
@@ -256,10 +264,10 @@ registration rules:
 host Tenantry does not cover, builds on these:
 
 - [`ITenantBuilder.Services`](api/tenantry-itenantbuilder.md) and `ITenantBuilder.Add(ITenantRegistration)`: an
-  extension method on `ITenantBuilder<TKey>` registers the integration's services inside `AddTenantry`'s lambda. An
-  extension method on the non-generic `ITenantBuilder` with a type parameter of its own, such as a context type, goes
-  through `Add`, which applies its registration with the application's key type, so callers do not repeat it
-  ([`ITenantRegistration`](api/tenantry-itenantregistration.md)).
+  extension method on `ITenantBuilder<TKey>` registers the integration's services inside `AddTenantry`'s lambda. One
+  whose parameters do not use the key type extends `TBuilder where TBuilder : ITenantBuilder` instead and returns it, so
+  it fits anywhere in a chain. It registers what needs the key through `Add`, which applies the registration with the
+  application's key type ([`ITenantRegistration`](api/tenantry-itenantregistration.md)).
 - [`ITenantContext<TKey>`](api/tenantry-itenantcontext.md): the current tenant, read on every query and save.
 - [`ITenantScopeFactory<TKey>`](api/tenantry-itenantscopefactory.md): runs work as a tenant, for jobs and messages.
 - [`ITenantLookup<TKey>`](api/tenantry-itenantlookup.md): finds a tenant through the cache `CacheTenants` adds, or
@@ -289,6 +297,8 @@ host Tenantry does not cover, builds on these:
 ## Details
 
 ### Disposing scopes out of order
+
+Dispose scopes in the reverse order you open them, as `using` does, and you can skip this section.
 
 Disposing a scope closes it, and changes the current tenant only in the flow that disposes it. That flow moves to the
 nearest scope still open, or to no tenant, once its innermost scope is closed: when it disposes that scope, or an outer

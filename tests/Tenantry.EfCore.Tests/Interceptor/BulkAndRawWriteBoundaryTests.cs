@@ -318,4 +318,60 @@ public sealed class BulkAndRawWriteBoundaryTests : IDisposable
 
         return rows;
     }
+
+    [Theory]
+    [InlineData("TenantId", false)]
+    [InlineData("TenantId", true)]
+    [InlineData("Note", false)]
+    [InlineData("Note", true)]
+    public async Task ExecuteUpdate_ThroughAnEntitysIndexer_CannotSetTenantId(string property, bool captured)
+    {
+        await using var connection = DbContextFactory.CreateSharedConnection();
+        await using IndexedContext db = new(DbContextFactory.Options<IndexedContext>(TestTenantContext.For("acme"), connection));
+        await db.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+        db.Add(new Indexed { Id = 1 });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Each runs before db is disposed.
+        // ReSharper disable AccessToDisposedClosure
+        Func<Task<int>> update = (property, captured) switch
+        {
+            (_, true) => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e[property], "globex")),
+            ("TenantId", _) => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e["TenantId"], "globex")),
+            _ => () => db.Set<Indexed>().ExecuteUpdateAsync(s => s.SetProperty(e => (string)e["Note"], "globex")),
+        };
+        // ReSharper restore AccessToDisposedClosure
+
+        if (property == "TenantId")
+        {
+            await update.Should().ThrowAsync<TenantIsolationViolationException>()
+                .Where(e => e.Kind == TenantIsolationViolationKind.BulkUpdate);
+        }
+        else
+        {
+            (await update()).Should().Be(1);
+        }
+    }
+
+    public sealed class Indexed : ITenantEntity<string>
+    {
+        private string _note = string.Empty;
+
+        public int Id { get; set; }
+
+        [System.ComponentModel.DataAnnotations.MaxLength(64)]
+        public string TenantId { get; set; } = string.Empty;
+
+        public object this[string name]
+        {
+            get => name == "Note" ? _note : TenantId;
+            set => _note = name == "Note" ? (string)value : throw new ArgumentOutOfRangeException(nameof(name));
+        }
+    }
+
+    private sealed class IndexedContext(DbContextOptions<IndexedContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.Entity<Indexed>().IndexerProperty<string>("Note").HasMaxLength(64);
+    }
 }

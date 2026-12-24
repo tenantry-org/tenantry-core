@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -10,7 +9,7 @@ namespace Tenantry.Http.Internal;
 /// </summary>
 internal interface ITenantHeaderSource
 {
-    /// <summary>The current tenant's id, formatted by <see cref="TenantIds.Format{TKey}"/>, or null with no tenant.</summary>
+    /// <summary>The current tenant's id, formatted by <see cref="TenantIds.FormatExact{TKey}"/>, or null with no tenant.</summary>
     /// <exception cref="InvalidOperationException">The key type does not parse the id back from that text.</exception>
     string? CurrentTenantId { get; }
 
@@ -24,27 +23,14 @@ internal interface ITenantHeaderSource
 internal sealed class TenantHeaderSource<TKey>(ITenantContext<TKey> tenantContext) : ITenantHeaderSource
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
-    public string? CurrentTenantId => tenantContext.CurrentTenant is { } tenant ? Format(tenant.TenantId) : null;
+    // The receiving service parses the header with the key type's Parse. An id it could not read would reach it as no
+    // tenant, so the call fails here instead.
+    public string? CurrentTenantId => tenantContext.CurrentTenant is { } tenant ? TenantIds.FormatExact(tenant.TenantId) : null;
 
     public bool NamesCurrentTenant(string value) =>
         tenantContext.CurrentTenant is { } tenant &&
         TenantIds.TryParse<TKey>(value.Trim(), out var tenantId) &&
         tenantId.Equals(tenant.TenantId);
-
-    // The receiving service parses the header with the key type's Parse. A key type whose ToString writes something
-    // else, such as a record's "TenantId { Value = … }", would reach it as no tenant, so the call fails here instead.
-    private static string Format(TKey tenantId)
-    {
-        var text = TenantIds.Format(tenantId);
-
-        if (TKey.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && parsed.Equals(tenantId))
-            return text;
-
-        throw new InvalidOperationException(
-            $"The current tenant's id formats as '{text}', which {typeof(TKey).Name}.TryParse does not read back as " +
-            $"the same id, so the service called could not find the tenant. Make {typeof(TKey).Name} implement " +
-            "IFormattable, or override its ToString() to return the text its Parse reads.");
-    }
 }
 
 internal static class TenantHeaderSource

@@ -17,7 +17,7 @@ internal sealed class TenantCacheInvalidation<TKey>(IServiceProvider services, I
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
     public ValueTask InvalidateAsync(TKey tenantId, CancellationToken cancellationToken) =>
-        RemoveAsync(TenantCacheKeys.TenantTag(TenantIds.Format(tenantId)), cancellationToken);
+        RemoveAsync(TenantCacheKeys.TenantTag(TenantIds.FormatExact(tenantId)), cancellationToken);
 
     public ValueTask InvalidateAllAsync(CancellationToken cancellationToken) =>
         RemoveAsync(TenantCacheKeys.AllTenantsTag, cancellationToken);

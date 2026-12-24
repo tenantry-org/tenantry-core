@@ -99,7 +99,7 @@ internal sealed class TenantEarlyResolutionMiddleware<TKey>(
         if (resolved.MissedResolvers is not null &&
             Volatile.Read(ref _warnedBeforeRouting) == 0 &&
             context.GetEndpoint() is { } endpoint &&
-            await resolved.ResolvesNowAsync<RouteValueTenantResolver>(context).ConfigureAwait(false) &&
+            await resolved.ResolvesNowAsync(context, resolver => resolver is RouteValueTenantResolver).ConfigureAwait(false) &&
             Interlocked.Exchange(ref _warnedBeforeRouting, 1) == 0)
         {
             TenantResolutionLog.TenantResolutionBeforeRouting(_logger, endpoint.DisplayName ?? "(unnamed endpoint)");

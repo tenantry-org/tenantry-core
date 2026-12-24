@@ -9,6 +9,7 @@ namespace Tenantry;
 /// that take a type parameter of their own register through <see cref="Add"/>, so their callers never repeat
 /// the key type.
 /// </summary>
+/// <remarks>Tenantry implements it, and a minor release may add members to it.</remarks>
 public interface ITenantBuilder
 {
     /// <summary>Gets the application's service collection.</summary>
@@ -29,6 +30,7 @@ public interface ITenantBuilder
 /// <typeparam name="TKey">
 /// The tenant identifier type. Must implement <see cref="IEquatable{T}"/> and <see cref="IParsable{T}"/>.
 /// </typeparam>
+/// <remarks>Tenantry implements it, and a minor release may add members to it.</remarks>
 public interface ITenantBuilder<TKey> : ITenantBuilder
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {

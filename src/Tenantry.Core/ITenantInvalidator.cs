@@ -20,7 +20,7 @@ namespace Tenantry;
 /// app.MapPost("/admin/tenants/{id}/suspend", async (Guid id, AppDbContext db, ITenantInvalidator&lt;Guid&gt; tenants, CancellationToken ct) =&gt;
 /// {
 ///     await db.Tenants.Where(t =&gt; t.Id == id).ExecuteUpdateAsync(s =&gt; s.SetProperty(t =&gt; t.IsActive, false), ct);
-///     await tenants.InvalidateAsync(id, ct);
+///     await tenants.InvalidateAsync(id, CancellationToken.None); // the change is saved, even if the client leaves
 /// });
 /// </code>
 /// </example>
@@ -32,7 +32,10 @@ public interface ITenantInvalidator<in TKey>
     /// invalidation to the other instances through the handlers <c>BroadcastInvalidations</c> registered.
     /// </summary>
     /// <param name="tenantId">The id of the tenant that changed.</param>
-    /// <param name="cancellationToken">Cancels the invalidation.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would
+    /// leave the old tenant in use.
+    /// </param>
     /// <returns>A task that completes when every handler has run.</returns>
     /// <remarks>
     /// Handlers run one after another, the broadcasting ones after the others, and each runs even when an earlier one
@@ -54,7 +57,10 @@ public interface ITenantInvalidator<in TKey>
     /// Clears what Tenantry keeps for every tenant in this instance, then publishes the invalidation to the other
     /// instances through the handlers <c>BroadcastInvalidations</c> registered.
     /// </summary>
-    /// <param name="cancellationToken">Cancels the invalidation.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would
+    /// leave the old tenant in use.
+    /// </param>
     /// <returns>A task that completes when every handler has run.</returns>
     /// <remarks>Handlers run, and fail, as for <see cref="InvalidateAsync"/>.</remarks>
     /// <exception cref="Exception">A handler threw (several: <see cref="AggregateException"/>), after every handler ran.</exception>
@@ -65,7 +71,10 @@ public interface ITenantInvalidator<in TKey>
     /// it: for an invalidation another instance published.
     /// </summary>
     /// <param name="tenantId">The id of the tenant that changed.</param>
-    /// <param name="cancellationToken">Cancels the invalidation.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would
+    /// leave the old tenant in use.
+    /// </param>
     /// <returns>A task that completes when every handler that is not a broadcasting one has run.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="tenantId"/> is null.</exception>
     /// <exception cref="ArgumentException">
@@ -78,7 +87,10 @@ public interface ITenantInvalidator<in TKey>
     /// Clears what Tenantry keeps for every tenant in this instance only, without publishing it: for an invalidation
     /// another instance published.
     /// </summary>
-    /// <param name="cancellationToken">Cancels the invalidation.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the invalidation. Do not pass a request's token after you saved a change: a client that disconnects would
+    /// leave the old tenant in use.
+    /// </param>
     /// <returns>A task that completes when every handler that is not a broadcasting one has run.</returns>
     /// <exception cref="Exception">A handler threw (several: <see cref="AggregateException"/>), after every handler ran.</exception>
     ValueTask InvalidateAllLocallyAsync(CancellationToken cancellationToken = default);

@@ -35,7 +35,9 @@ public static class TenantryHttpClientBuilderExtensions
     /// <param name="serviceAddress">
     /// The address of the service the client calls, for a client whose registration sets no <c>BaseAddress</c>. A gRPC
     /// client keeps its <c>Address</c> in its own options, which Tenantry cannot read, and a typed client may set its
-    /// address in its constructor, after the handlers are built. Only its scheme, host and port are used.
+    /// address in its constructor, after the handlers are built. Only its scheme, host and port are used. For a gRPC client
+    /// that balances the load itself, pass its <c>dns:///</c> or <c>static:///</c> address: every request of the client
+    /// then carries the tenant.
     /// </param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
     /// <exception cref="InvalidOperationException">

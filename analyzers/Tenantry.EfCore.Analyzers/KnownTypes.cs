@@ -27,12 +27,7 @@ internal sealed class KnownTypes
         DbContextOptionsBuilder = compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbContextOptionsBuilder");
         ServiceCollectionExtensions =
             compilation.GetTypeByMetadataName("Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions");
-        DbContextOptionsConfiguration =
-            compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsConfiguration`1");
     }
-
-    /// <summary>EF Core 9 and later, where every registration's options of a context apply, not only the first's.</summary>
-    public INamedTypeSymbol? DbContextOptionsConfiguration { get; }
 
     public INamedTypeSymbol? DbContextOptionsBuilder { get; }
 

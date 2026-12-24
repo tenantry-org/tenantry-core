@@ -55,7 +55,7 @@ Then:
 
 ## Sign-in cookies
 
-Every tenant's cookies are protected with the application's one key ring, so a user's cookie from one tenant also
+By default, every tenant's cookies are protected with the same keys, so a user's cookie from one tenant also
 decrypts for another ([Cookies](authentication-per-tenant.md#cookies)). Put the tenant in the cookie, and refuse a
 signed-in user whose cookie names another tenant. The factory derives from the one that adds the user's roles, as
 `AddIdentity<AppUser, IdentityRole>` does:
@@ -92,7 +92,7 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
 ```
 
 The validator lets an anonymous caller through, so the sign-in page has its tenant current and finds the tenant's
-users. Resolve the tenant from the request (its host or route), not from a claim, as nobody is signed in yet.
+users. Put `RequireAuthorization()` on every endpoint that is not for anonymous callers. Resolve the tenant from the request (its host or route), not from a claim, as nobody is signed in yet.
 
 ## Pipeline order
 
@@ -115,12 +115,14 @@ and `SecurityStampValidatorOptions.OnRefreshingPrincipal`, and claims transforma
 permissions from it. They must not write as it, or renew or reissue the cookie with claims taken from it
 ([How the two steps work](authentication-per-tenant.md#how-the-two-steps-work)).
 
-Name Identity's four cookie schemes per tenant whenever your tenants' hosts share cookies. Each tenant's handlers then
-read, check, renew and delete only that tenant's cookies. A user of one tenant is then anonymous on another: its
-sign-in page works, and their own session is untouched.
+Give each tenant's cookies keys of their own, so no other tenant's handler can read them. Also name Identity's four
+cookie schemes per tenant whenever your tenants' hosts share cookies. Each tenant's handlers then read, check, renew and
+delete only that tenant's cookies. A user of one tenant is then anonymous on another: its sign-in page works, and their
+own session is untouched. This is the whole registration, the validator above included:
 
 ```csharp
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Tenantry;
 
@@ -135,17 +137,27 @@ string[] identityCookies =
 builder.Services.AddTenantry<Guid>(tenant => tenant
     .ResolveFromSubdomain(o => o.BaseDomains.Add("example.com"))
     .UseStore<EfCoreTenantStore>()
+    .ValidateTenantAccess((http, t) =>
+        http.User.Identity?.IsAuthenticated != true ||
+        http.User.HasClaim("tenant_id", t.TenantId.ToString()))
     .ConfigurePerTenant(perTenant =>
     {
         foreach (var scheme in identityCookies)
         {
-            perTenant.Configure<CookieAuthenticationOptions>(scheme, (o, t) =>
-                o.Cookie.Name = $".App.{t.TenantId}.{scheme}");
+            perTenant.Configure<CookieAuthenticationOptions>(scheme, (o, t, services) =>
+            {
+                o.Cookie.Name = $".App.{t.TenantId}.{scheme}";
+                o.DataProtectionProvider = services.GetRequiredService<IDataProtectionProvider>()
+                    .CreateProtector("tenant", t.TenantId.ToString());
+            });
         }
     }));
 ```
 
-Without it, a user signed in to one tenant who visits another, with a cookie shared across subdomains, must sign out
+The keys and the validator each stop a cookie from being used on another tenant. Keep both: the validator also covers
+other schemes, such as bearer tokens.
+
+Without a name per tenant, a user signed in to one tenant who visits another, with a cookie shared across subdomains, must sign out
 before using the other tenant. That request goes one of two ways:
 
 - When the security stamp is checked on it (every `ValidationInterval`), the tenant's users do not include them, so

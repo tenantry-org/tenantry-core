@@ -21,7 +21,7 @@ public sealed class TenantRejectedContext<TKey> where TKey : IEquatable<TKey>, I
 The request.
 
 ```csharp
-public HttpContext HttpContext { get; }
+public required HttpContext HttpContext { get; init; }
 ```
 
 Value: `HttpContext`
@@ -31,7 +31,7 @@ Value: `HttpContext`
 The identifier the request sent, or [null](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null) when it sent none. It is request input: do not repeat it in a response without encoding it.
 
 ```csharp
-public string? Identifier { get; }
+public string? Identifier { get; init; }
 ```
 
 Value: `string`
@@ -51,7 +51,7 @@ Value: `bool`
 Why the request is rejected.
 
 ```csharp
-public TenantRejectionReason Reason { get; }
+public required TenantRejectionReason Reason { get; init; }
 ```
 
 Value: [`TenantRejectionReason`](tenantry-aspnetcore-tenantrejectionreason.md)
@@ -61,7 +61,7 @@ Value: [`TenantRejectionReason`](tenantry-aspnetcore-tenantrejectionreason.md)
 The status code of Tenantry's response, from [`TenantResolutionOptions<TKey>`](tenantry-aspnetcore-tenantresolutionoptions.md). Change it to send another.
 
 ```csharp
-public int StatusCode { get; set; }
+public required int StatusCode { get; set; }
 ```
 
 Value: `int`
@@ -71,7 +71,7 @@ Value: `int`
 The tenant that was refused, for [`TenantRejectionReason.Inactive`](tenantry-aspnetcore-tenantrejectionreason.md) and [`TenantRejectionReason.AccessDenied`](tenantry-aspnetcore-tenantrejectionreason.md); otherwise [null](https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null).
 
 ```csharp
-public ITenantDescriptor<TKey>? Tenant { get; }
+public ITenantDescriptor<TKey>? Tenant { get; init; }
 ```
 
 Value: [`ITenantDescriptor<TKey>`](tenantry-itenantdescriptor-1.md)

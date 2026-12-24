@@ -66,6 +66,9 @@ Isolation is working: a modified or deleted entity, or an added one that names a
 other than the current one. `Kind` is `EntityWrite`, `ExpectedTenantId` is the current tenant, and `OffendingTenantId`
 is the entity's tenant, or `null` when Tenantry could not read it.
 
+- You built the entity, from a request body for example, and passed it to `Update`, `Remove` or `Attach` without a
+  `TenantId`. The message says so ("has no TenantId, so it was not loaded"), and event 2011 is logged instead of 2001.
+  Load the entity and change it. `db.Entry(loaded).CurrentValues.SetValues(request)` copies a request's values onto it.
 - You loaded the entity in one tenant's scope and changed it in another's. Work inside the owning tenant's scope.
 - You set `TenantId` to another tenant. Leave it to the interceptor.
 - For admin work across tenants, use a fresh `DbContext` in each tenant's scope, or `IgnoreQueryFilters()` for reads.
@@ -203,16 +206,43 @@ Use the asynchronous EF Core methods, or also set `GetConnectionString`. With on
 context from `AddDbContextPerTenantDatabase` reads its connection string when it first opens a connection, and a
 synchronous call cannot ([Database per tenant](efcore-integration.md#database-per-tenant)).
 
+## Finding a tenant fails with "there is no tenant database to connect this … to"
+
+Your tenant store takes the `DbContext` you registered with `AddDbContextPerTenantDatabase`. That context connects to the
+current tenant's database, and no tenant is current while the store is looking one up. Give the store a context of its
+own, over the database that holds your tenants table ([Writing a store](tenant-stores.md#writing-a-store)).
+
+Outside a store, the context was created with no tenant: open a scope for one first
+([Non-HTTP hosts](non-http-hosts.md#running-work-as-a-tenant)).
+
 ## Claim-based resolution or validation never matches
 
 - `UseTenantry()` runs before `UseAuthentication()`, so `HttpContext.User` is empty
-  ([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)). For `ResolveFromClaim`, the middleware logs this
-  once ([event 1008](diagnostics.md#logs)).
-- The endpoint uses a non-default scheme (`[Authorize(AuthenticationSchemes = …)]`), whose user is signed in by
-  authorization, after `UseTenantry()`. Make that scheme the default.
+  ([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)). The middleware logs this once
+  ([event 1008](diagnostics.md#logs)).
+- An MVC `AuthorizeFilter` names a scheme that is not the default, so its user is signed in after `UseTenantry()`. Name
+  the scheme on the endpoint instead, with `[Authorize(AuthenticationSchemes = …)]` or `RequireAuthorization`.
+- `UseTenantry()` runs before `UseRouting()`, so the scheme the endpoint names is not known yet. Call `UseRouting()`
+  first.
 - The claim type does not match (`ResolveFromClaim("tenant_id")` vs. the actual claim name).
 - The claim value names no tenant. `ValidateTenantAccessByClaim` compares tenant ids. A resolved claim is looked up like
   any identifier, so a non-GUID string for a `Guid` key names no tenant.
+
+## Browser calls fail with a CORS error where a tenant is required
+
+`app.UseTenantry()` refused the preflight request, which carries no tenant. Call `app.UseCors()` before it
+([Pipeline ordering](aspnetcore-integration.md#pipeline-ordering)).
+
+## Subdomain or host resolution finds no tenant behind a proxy
+
+The proxy replaced the `Host` header. Restore it with `app.UseForwardedHeaders()`, from your proxy only
+([Behind a proxy](tenant-resolution.md#behind-a-proxy)).
+
+## An endpoint that requires a tenant returns `500` (event 1017)
+
+The request did not pass `app.UseTenantry()`: it is only in another branch (`UseWhen`, `MapWhen`), or the endpoint has
+`ShortCircuit()`. Call `app.UseTenantry()` in the main pipeline, and do not short-circuit an endpoint that requires a
+tenant.
 
 ## `AllowMissingTenant()` has no effect
 

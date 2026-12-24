@@ -61,6 +61,9 @@ tenant.UseStore(sp => new EfCoreTenantStore(sp.GetRequiredService<AppDbContext>(
 
 [Cache the tenants](#caching) to avoid a database round trip on every request.
 
+- With a database per tenant, give the store a context of its own, over the database that holds your tenants table:
+  `AddDbContext<CatalogDbContext>(…)`, and a store that takes a `CatalogDbContext`. A context registered with
+  `AddDbContextPerTenantDatabase` cannot be created until the store has found the tenant.
 - When your tenants are in the same database as your tenant-owned entities, the `Tenant` entity must not implement
   `ITenantEntity<TKey>`. With no tenant current, the query filter would hide every row from the store. The
   [`EfCoreWeb` sample](../samples/Tenantry.Samples.EfCoreWeb) has a `Tenant` entity, an `EfCoreTenantStore` and
@@ -90,8 +93,10 @@ tenant out has the tenant's requests rejected as not found instead of inactive. 
 own: a descriptor carries only `TenantId` and `Name`, so keep the status on your own descriptor type.
 
 ```csharp
-public class Tenant : TenantDescriptor<string>
+public class Tenant : ITenantDescriptor<string>
 {
+    public required string TenantId { get; init; }
+    public required string Name { get; set; }
     public bool IsActive { get; set; } = true;   // yours; Tenantry reads it only through your check
 }
 ```
@@ -140,6 +145,70 @@ foreach (var t in await tenants.GetAllTenantsAsync(ct))
 
 With [caching](#caching), invalidate a tenant when you suspend it, or it is served until its entry expires.
 
+## Managing tenants
+
+Tenantry has no API that adds or changes tenants: they are rows in your own table, so your own code writes them. After
+each change is saved, invalidate the tenant. These endpoints, over the `Tenant` above, are enough for an admin tool:
+
+```csharp
+var admin = app.MapGroup("/admin/tenants").RequireAuthorization("admin").AllowMissingTenant();
+
+admin.MapPost("/", async (NewTenant request, CatalogDbContext db, CancellationToken ct) =>
+{
+    // The id can become part of a host name or a connection string, and must not collide with another's.
+    if (!System.Text.RegularExpressions.Regex.IsMatch(request.Id, "^[a-z0-9][a-z0-9-]{1,38}$"))
+        return Results.BadRequest("An id has 2 to 39 lower-case letters, digits and hyphens.");
+
+    if (await db.Tenants.AnyAsync(t => t.TenantId == request.Id, ct))
+        return Results.Conflict();
+
+    db.Tenants.Add(new Tenant { TenantId = request.Id, Name = request.Name });
+    await db.SaveChangesAsync(ct);   // nothing to invalidate: a tenant that was not found is not cached
+    return Results.Created($"/admin/tenants/{request.Id}", null);
+});
+
+admin.MapPut("/{id}", async (string id, TenantChange request, CatalogDbContext db, ITenantInvalidator<string> invalidator, CancellationToken ct) =>
+{
+    var tenant = await db.Tenants.SingleOrDefaultAsync(t => t.TenantId == id, ct);
+    if (tenant is null) return Results.NotFound();
+
+    tenant.Name = request.Name;
+    tenant.IsActive = request.IsActive;   // false suspends it
+    await db.SaveChangesAsync(ct);
+
+    // Not ct: the change is saved, so a client that disconnects now must not stop the caches from hearing of it.
+    await invalidator.InvalidateAsync(id, CancellationToken.None);
+    return Results.NoContent();
+});
+
+// The context that holds your tenants table, and the one your store reads.
+public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbContext(options)
+{
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+}
+
+public sealed record NewTenant(string Id, string Name);
+public sealed record TenantChange(string Name, bool IsActive);
+```
+
+Remove a tenant in steps: suspend it, delete its rows or its database, and delete it from the store last. Work already
+running as the tenant goes on after a suspension, so leave time between the first two. Never give a removed tenant's id to
+a new one: tokens, caches and backups can still name it.
+
+Keep a record of who did it. An audit table beside the tenants, written in the same `SaveChangesAsync` as the change,
+cannot disagree with it:
+
+```csharp
+public sealed class TenantAudit
+{
+    public long Id { get; set; }
+    public required string TenantId { get; set; }
+    public required string Action { get; set; }      // "created", "suspended"
+    public required string PerformedBy { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+```
+
 ## In-memory store
 
 For tests, samples and demos whose tenants do not change at run time:
@@ -176,13 +245,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 `CacheTenants` keeps each tenant the store finds in memory for the duration, by the id or identifier it was looked up
 with. It serves Tenantry's own lookups: the request middleware's and `ITenantLookup<TKey>`'s, which
 `ITenantScopeFactory.RunInScopeAsync` and Tenantry.Pro's jobs and messages use. A lookup that finds no tenant is not
-cached, so a tenant you add is found at once. An identifier longer than 256 characters is read from the store each
-time: identifiers are request input, and caching every long spelling of one id (`00…042` reads as 42) would let
-clients fill memory. The cache holds at most 100,000 identifiers, and the length limit keeps that small in memory, but
-it does not stop clients filling it with short spellings of real ids (`042`, `+42`, or `ACME` for a store that ignores
-case), after which identifiers not yet cached are read from the store until the entries expire. Rate limiting, as
-below, limits that too. `GetAllTenantsAsync` is never cached. Code that injects `ITenantStore<TKey>` itself reads the
-store.
+cached, so a tenant you add is found at once. `GetAllTenantsAsync` is never cached. Code that injects
+`ITenantStore<TKey>` itself reads the store. The cache is bounded ([Cache limits](#cache-limits)).
 
 So a request that names no tenant, through a made-up subdomain, header, route value or claim, queries the store every
 time, with or without the cache. Where anyone can send such requests, as with a wildcard DNS record for your
@@ -203,7 +267,9 @@ app.MapPost("/admin/tenants/{id}/suspend", async (string id, AppDbContext db, IT
 
     t.IsActive = false;
     await db.SaveChangesAsync(ct);
-    await tenants.InvalidateAsync(id, ct);   // by its id and every identifier it was found by
+
+    // Not ct: the change is saved, so a client that disconnects now must not stop the caches from hearing of it.
+    await tenants.InvalidateAsync(id, CancellationToken.None);   // by its id and every identifier it was found by
     return Results.NoContent();
 });
 ```
@@ -318,3 +384,13 @@ starting or lost its connection, keeps its copies until they expire. When the pu
 cleared and the others are not
 ([`BroadcastInvalidations`](api/microsoft-extensions-dependencyinjection-tenantrytenantbuilderextensions.md)). Retry the
 call to reach them: clearing this instance again does no harm.
+
+## Cache limits
+
+Identifiers are request input, so the cache limits what clients can make it keep:
+
+- An identifier longer than 256 characters is read from the store each time. Otherwise every long spelling of one id
+  (`00…042` reads as 42) would be kept.
+- It holds at most 100,000 identifiers. Clients could still fill it with short spellings of real ids (`042`, `+42`, or
+  `ACME` for a store that ignores case). Identifiers not yet cached are then read from the store until entries expire.
+  Rate limiting prevents that.

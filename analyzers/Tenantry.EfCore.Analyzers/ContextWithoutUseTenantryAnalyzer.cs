@@ -3,14 +3,14 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
-using Microsoft.CodeAnalysis.Text;
 
 namespace Tenantry.EfCore.Analyzers;
 
 /// <summary>
-/// TNY1004: <c>AddDbContext</c>, <c>AddDbContextPool</c>, <c>AddDbContextFactory</c> or
-/// <c>AddPooledDbContextFactory</c> for a context with tenant-owned entities, with options that do not call
-/// <c>UseTenantry()</c>. A context has tenant-owned entities when it, or a base context, has a <c>DbSet&lt;T&gt;</c>
+/// TNY1004: <c>AddDbContext</c>, <c>AddDbContextPool</c>, <c>AddDbContextFactory</c>,
+/// <c>AddPooledDbContextFactory</c>, or a library's own registration that takes the options as a delegate, such as
+/// <c>AddSqlServer</c> or .NET Aspire's <c>AddNpgsqlDbContext</c>, for a context with tenant-owned entities, with options
+/// that do not call <c>UseTenantry()</c>. A context has tenant-owned entities when it, or a base context, has a <c>DbSet&lt;T&gt;</c>
 /// property of a tenant-owned type, or maps one with <c>modelBuilder.Entity&lt;T&gt;()</c> in one of its methods.
 /// </summary>
 /// <remarks>
@@ -23,25 +23,24 @@ namespace Tenantry.EfCore.Analyzers;
 /// (directly or through others) or of another project's reference assembly, or a property of such an assembly or of the
 /// application's read on the builder (a C# 14 extension property, or a builder subclass's); a method of the
 /// application's, a C# 14 extension method called on the builder among them, instead counts when it does any of this
-/// itself, decided once every method is seen. A registration without options, or with a delegate it cannot see into, is
-/// not reported. Generated code counts for what it does, and nothing in it is reported.
+/// itself, decided once every method is seen. A registration with a delegate it cannot see into is not reported, nor is
+/// one of EF Core's without options, unless the context configures itself in an <c>OnConfiguring</c>. Generated code counts for what it does, and nothing in it is reported.
 /// </para>
 /// <para>
-/// From EF Core 9, a context declared in another assembly is not reported: a registration or
-/// <c>ConfigureDbContext</c> there, which it cannot see, adds to the options. Nor is a context with an
-/// <c>OnConfiguring</c> in its hierarchy that it cannot see (in another assembly) or that may
-/// apply <c>UseTenantry()</c> by the same test. A call that may apply it for the same context, or for a type parameter
-/// the context satisfies, clears a registration: from EF Core 9, any registration or <c>ConfigureDbContext</c> in the
-/// compilation, since their options add up; on EF Core 8, where only the first registration's options apply, one that is not later in the
-/// same body (a lambda's or local function's being its own). So it reports at the end of the compilation, when every call
-/// has been seen.
+/// A context with an <c>OnConfiguring</c> in its hierarchy that it cannot see (in another assembly) or that may apply
+/// <c>UseTenantry()</c> by the same test is not reported. A call that may apply it for the same context, or for a type
+/// parameter the context satisfies, clears a registration, wherever in the compilation it is: EF Core adds up the options
+/// of every registration and <c>ConfigureDbContext</c>. So it reports at the end of the compilation, when every call has
+/// been seen.
 /// </para>
 /// <para>
-/// Every registration in a body is taken to run, in source order, so one on a branch that excludes another, after an
-/// early return, or in a callback that runs later still counts. Known false reports: the builder passed or stored
+/// Every registration is taken to run, so one on a branch that excludes another, after an early return, or in a callback
+/// that runs later still counts. Known false reports: a registration whose context another project registers too, with
+/// <c>UseTenantry()</c>, such as a test's that replaces the provider; the builder passed or stored
 /// inside an array, a tuple or a <c>params object[]</c>, through reflection, or as a method group to a framework or
 /// third-party method, and a package that does not reference Tenantry.EfCore calling back into the application's
-/// override of its virtual method. A type mapped only with <c>Entity(typeof(T))</c>, with <c>Entity&lt;T&gt;()</c> in
+/// override of its virtual method. Of a context declared in another project, only the <c>DbSet&lt;T&gt;</c> properties are
+/// seen. A type mapped only with <c>Entity(typeof(T))</c>, with <c>Entity&lt;T&gt;()</c> in
 /// another class, or as a generic base context's unconstrained type parameter is not seen; a type parameter constrained
 /// to a tenant-owned type counts as one.
 /// </para>
@@ -106,26 +105,54 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
             state.MapsTenantOwned.TryAdd(mapped.Context.OriginalDefinition, 0);
         }
 
+        CollectRegistration(invocation, types, state);
+    }
+
+    // A call that registers a context or configures its options, and what those options do.
+    private static void CollectRegistration(IInvocationOperation invocation, KnownTypes types, State state)
+    {
         var method = invocation.TargetMethod;
 
-        if (!KnownTypes.IsDeclaredBy(method, types.ServiceCollectionExtensions))
+        var core = KnownTypes.IsDeclaredBy(method, types.ServiceCollectionExtensions);
+
+        // A provider's or .NET Aspire's own registration, which adds the provider to the options itself.
+        var shortcut = !core && IsShortcut(method, types, state);
+
+        if (!core && !shortcut)
             return;
 
-        var registration = Registrations.Contains(method.Name);
+        var registration = shortcut || Registrations.Contains(method.Name);
 
         if (!registration && method.Name != "ConfigureDbContext")
             return;
 
         var contextType = ContextType(method, types);
-        var options = Options(invocation);
+        // AddSqlServer's first delegate configures the provider, so the options are the one that takes their builder.
+        var options = KnownTypes.Unwrap(invocation.Arguments
+            .FirstOrDefault(argument => argument.Parameter is { } parameter && TakesBuilder(parameter, types))?.Value);
 
-        // No options: the call applies nothing.
-        if (contextType is null || options is null || options.ConstantValue is { HasValue: true, Value: null })
+        if (contextType is null)
             return;
 
-        var call = new Call(contextType, registration ? invocation.Syntax.GetLocation() : null, invocation);
+        var call = new Call(contextType, registration ? invocation.Syntax.GetLocation() : null);
 
-        switch (KnownTypes.Unwrap(options))
+        // Without options, a library's registration still adds its provider, and the context's OnConfiguring may; any
+        // other context has no provider here, so its options come from code this call does not show.
+        if (options is null || options.ConstantValue is { HasValue: true, Value: null })
+        {
+            if (shortcut || (registration && contextType is INamedTypeSymbol named && OverridesOnConfiguring(named, types)))
+                state.Calls.Add(call);
+
+            return;
+        }
+
+        JudgeOptions(call, options, invocation, types, state);
+        state.Calls.Add(call);
+    }
+
+    private static void JudgeOptions(Call call, IOperation options, IInvocationOperation invocation, KnownTypes types, State state)
+    {
+        switch (options)
         {
             case IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }:
                 Judge(call, lambda, types, state);
@@ -159,9 +186,21 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
                 call.Applies = true;
                 break;
         }
-
-        state.Calls.Add(call);
     }
+
+    // An Add...<TContext> extension of another assembly that takes the options as an optional delegate and cannot call
+    // UseTenantry() itself.
+    private static bool IsShortcut(IMethodSymbol method, KnownTypes types, State state) =>
+        method.Name.StartsWith("Add", StringComparison.Ordinal) && method.TypeArguments.Length > 0 &&
+        (method.ReducedFrom ?? method).IsExtensionMethod &&
+        !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, state.Compilation.Assembly) &&
+        method.Parameters.Any(parameter => TakesBuilder(parameter, types)) &&
+        !ReachesTenantryEfCore(method.ContainingAssembly, state);
+
+    private static bool TakesBuilder(IParameterSymbol parameter, KnownTypes types) =>
+        (parameter.Type as INamedTypeSymbol)?.DelegateInvokeMethod is { } invoke && invoke.Parameters.Any(argument =>
+            SymbolEqualityComparer.Default.Equals(argument.Type, types.DbContextOptionsBuilder) ||
+            KnownTypes.DerivesFrom(argument.Type, types.DbContextOptionsBuilder));
 
     // What the options' code does with the builder.
     private static void Judge(Call call, IOperation body, KnownTypes types, State state)
@@ -297,20 +336,13 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
                 unconfigured.Add(call);
         }
 
-        // EF Core 9 and later add every registration's options up; EF Core 8 keeps the first's.
-        var addsUp = types.DbContextOptionsConfiguration is not null;
-
         foreach (var registration in unconfigured)
         {
             if (registration.Context is not INamedTypeSymbol contextType)
                 continue;
 
-            // From EF Core 9, a registration or ConfigureDbContext in another project, which this compilation cannot see,
-            // adds to the options too, so a context declared in another project is not reported.
-            if (addsUp && !SymbolEqualityComparer.Default.Equals(contextType.ContainingAssembly, context.Compilation.Assembly))
-                continue;
-
-            if (!configured.Any(other => Clears(other, registration, contextType, addsUp)) &&
+            // EF Core adds up the options of every registration and ConfigureDbContext of a context.
+            if (!configured.Any(other => Clears(other, contextType)) &&
                 !ConfiguresItself(contextType, types, state, applying) &&
                 HasTenantOwned(contextType, types, state))
             {
@@ -338,13 +370,11 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
         return applying;
     }
 
-    // Whether a call that may apply UseTenantry() covers the registration: one for its context type, or for a type
-    // parameter it satisfies, that is not on EF Core 8 later in the same method.
-    private static bool Clears(Call other, Call registration, INamedTypeSymbol contextType, bool addsUp) =>
-        (other.Context is ITypeParameterSymbol parameter
+    // Whether a call that may apply UseTenantry() is for the context type, or for a type parameter it satisfies.
+    private static bool Clears(Call other, INamedTypeSymbol contextType) =>
+        other.Context is ITypeParameterSymbol parameter
             ? Satisfies(contextType, parameter)
-            : SymbolEqualityComparer.Default.Equals(other.Context, contextType)) &&
-        (addsUp || other.Tree != registration.Tree || other.Body != registration.Body || other.Position < registration.Position);
+            : SymbolEqualityComparer.Default.Equals(other.Context, contextType);
 
     // Whether the context type meets the type parameter's constraints, taking one it cannot tell (generic) as met.
     private static bool Satisfies(INamedTypeSymbol contextType, ITypeParameterSymbol parameter)
@@ -369,9 +399,15 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
 
     // An OnConfiguring in the context's hierarchy that may apply UseTenantry(), or that it cannot see.
     private static bool ConfiguresItself(INamedTypeSymbol contextType, KnownTypes types, State state, HashSet<ISymbol> applying) =>
-        Hierarchy(contextType, types).SelectMany(type => type.GetMembers("OnConfiguring")).Any(member =>
+        OnConfiguring(contextType, types).Any(member =>
             !SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, state.Compilation.Assembly) ||
             applying.Contains(member is IMethodSymbol method ? Key(method) : member.OriginalDefinition));
+
+    private static bool OverridesOnConfiguring(INamedTypeSymbol contextType, KnownTypes types) =>
+        OnConfiguring(contextType, types).Any();
+
+    private static IEnumerable<ISymbol> OnConfiguring(INamedTypeSymbol contextType, KnownTypes types) =>
+        Hierarchy(contextType, types).SelectMany(type => type.GetMembers("OnConfiguring"));
 
     // A DbSet<T> property of a tenant-owned type, or modelBuilder.Entity<T>() of one, in the context or a base context.
     private static bool HasTenantOwned(INamedTypeSymbol contextType, KnownTypes types, State state) =>
@@ -413,9 +449,6 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
 
         return parameter;
     }
-
-    private static IOperation? Options(IInvocationOperation invocation) =>
-        invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Type.TypeKind == TypeKind.Delegate)?.Value;
 
     // A local function's declaration, in the same method as the call.
     private static ILocalFunctionOperation? LocalFunction(IOperation call, IMethodSymbol method)
@@ -473,36 +506,18 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>A registration or ConfigureDbContext, and what its options do.</summary>
-    private sealed class Call(ITypeSymbol context, Location? location, IOperation invocation)
+    private sealed class Call(ITypeSymbol context, Location? location)
     {
         public ITypeSymbol Context { get; } = context;
 
         /// <summary>A registration's location; none for ConfigureDbContext, which is not reported.</summary>
         public Location? Location { get; } = location;
 
-        public SyntaxTree Tree { get; } = invocation.Syntax.SyntaxTree;
-
-        /// <summary>
-        /// The body the call is in, a lambda's or local function's being its own, and where in it: on EF Core 8 the first
-        /// registration counts, and the order of calls in different bodies is not known.
-        /// </summary>
-        public TextSpan Body { get; } = Root(invocation).Syntax.Span;
-
-        public int Position { get; } = invocation.Syntax.SpanStart;
-
         /// <summary>Whether its options may apply UseTenantry().</summary>
         public bool Applies { get; set; }
 
         /// <summary>The application's methods its options hand a builder to, which may apply it in turn.</summary>
         public List<IMethodSymbol> Targets { get; } = [];
-
-        private static IOperation Root(IOperation operation)
-        {
-            while (operation.Parent is not null && operation is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
-                operation = operation.Parent;
-
-            return operation;
-        }
     }
 
     private sealed class State(Compilation compilation)

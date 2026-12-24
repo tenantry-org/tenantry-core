@@ -17,19 +17,18 @@ builder.Services.AddTenantry<string>(tenant => tenant
     .UseInMemoryStore(tenants)                                // use a database-backed store in production
     .ValidateTenantActivity(t => t is AppTenant { IsActive: true })); // RunInScopeAsync refuses a suspended tenant
 
-builder.Services.AddDbContext<OrdersDbContext>(options => options
-    .UseSqlite(builder.Configuration.GetConnectionString("Orders"))
-    .UseTenantry()); // filters queries and checks writes by the current tenant
+builder.Services.AddOrdersDbContext(options => options.UseSqlite(builder.Configuration.GetConnectionString("Orders")));
 
 builder.Services.AddSingleton<WorkQueue>();
 builder.Services.AddHostedService<OrderWorker>();
 
 var host = builder.Build();
 
-// Create the schema on startup. Use EF Core migrations in production.
+// Apply the migrations at startup, which suits development. In production, apply them as a step of your deployment
+// (https://learn.microsoft.com/ef/core/managing-schemas/migrations/applying), before the new version starts.
 await using (var scope = host.Services.CreateAsyncScope())
 {
-    await scope.ServiceProvider.GetRequiredService<OrdersDbContext>().Database.EnsureCreatedAsync();
+    await scope.ServiceProvider.GetRequiredService<OrdersDbContext>().Database.MigrateAsync();
 }
 
 // Demonstration messages: one for each active tenant, one for a tenant the store does not have, one for a suspended

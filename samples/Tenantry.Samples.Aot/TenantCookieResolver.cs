@@ -9,6 +9,9 @@ namespace Tenantry.Samples.Aot;
 public sealed class TenantCookieResolver : ITenantResolver
 {
     /// <inheritdoc />
+    public bool RequiresUser => false;
+
+    /// <inheritdoc />
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
         ValueTask.FromResult(context.Request.Cookies.TryGetValue("tenant", out var tenant) && !string.IsNullOrWhiteSpace(tenant)
             ? tenant

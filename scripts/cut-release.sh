@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Cuts a new minor's branch, release/X.Y, from master's head, and prepares both branches for its release, locally. On
-# the branch, one commit names the CHANGELOG.md section (## [X.Y.0] - today, UTC) and moves the analyzer rules from
-# each AnalyzerReleases.Unshipped.md to its AnalyzerReleases.Shipped.md. That commit is the one to tag: master gets a
+# the branch, one commit names the CHANGELOG.md section (## [X.Y.0] - today, UTC), moves the analyzer rules from
+# each AnalyzerReleases.Unshipped.md to its AnalyzerReleases.Shipped.md, and deletes the documentation's note that this
+# version is not released. That commit is the one to tag: master gets a
 # cherry-pick of it, a commit of its own, so the tag is never on master's history (scripts/release-source.sh), and a
-# second commit raising MinVerMinimumMajorMinor to the next minor. It always raises the minor: when the next release is
+# second commit raising MinVerMinimumMajorMinor to the next minor, with that note for it. It always raises the minor: when the next release is
 # a major, edit MinVerMinimumMajorMinor in that commit by hand before pushing. It never pushes or tags: it prints the
 # commands to do that (RELEASING.md). Usage, on master in a clean checkout, with gh signed in:
 #
@@ -85,8 +86,19 @@ for unshipped in analyzers/*/AnalyzerReleases.Unshipped.md; do
   printf '%s\n\n' "$(sed -n '/^;/p' "$unshipped")" > "$unshipped"
 done
 
-git add CHANGELOG.md analyzers
-git commit --quiet -m "Releasing: $version's CHANGELOG.md section and shipped analyzer rules"
+# The note is the README's and the docs index's first block quote, with the empty line after it.
+awk_note='!done && /^> This branch documents Tenantry / { note = 1 } note { if (NF) next; note = 0; done = 1; next } { print }'
+for file in README.md docs/README.md; do
+  awk "$awk_note" "$file" > "$file.new"
+  mv "$file.new" "$file"
+done
+sed "s/ (from $minor)//" README.md > README.md.new
+mv README.md.new README.md
+sed "s/ (from $minor)//" docs/getting-started.md > docs/getting-started.md.new
+mv docs/getting-started.md.new docs/getting-started.md
+
+git add CHANGELOG.md analyzers README.md docs
+git commit --quiet -m "Releasing: $version's CHANGELOG.md section, shipped analyzer rules and documentation"
 release="$(git rev-parse HEAD)"
 
 git checkout --quiet master
@@ -96,6 +108,12 @@ git cherry-pick -x "$release" > /dev/null
 property=MinVerMinimumMajorMinor
 sed "s:<$property>$minor</$property>:<$property>$next</$property>:" Directory.Build.props > Directory.Build.props.new
 mv Directory.Build.props.new Directory.Build.props
+# The note again, from before the release: it documents the next minor, and this one is on NuGet.org.
+for file in README.md docs/README.md; do
+  git show "$head:$file" | sed -e "s/ (from $minor)//" -e "s/^\(> This branch documents Tenantry \)[0-9.]*,/\1$next,/" \
+    -e "/^> /s/\[[0-9.]* documentation\]/[$minor documentation]/" -e "/^> /s/v[0-9][0-9.]* tag\]/v$version tag]/" \
+    -e "/^> /s:/tree/v[0-9][0-9.]*):/tree/v$version):" > "$file"
+done
 git commit --quiet -am "Releasing: master works towards $next (MinVerMinimumMajorMinor)"
 
 if [[ "$(git rev-parse master~1)" == "$release" ]] || git merge-base --is-ancestor "$release" master; then

@@ -86,10 +86,11 @@ public static class TenantModel
     /// </summary>
     /// <param name="model">The model, such as <c>context.Model</c>.</param>
     /// <remarks>
-    /// It returns the types to mark, which are the roots of inheritance hierarchies. A derived type, an owned type and
-    /// the join entity type of a many-to-many relationship that holds only the two foreign keys are left out: each
-    /// follows the type it belongs to, its hierarchy's root, its owner or the entity types it joins. A join entity type
-    /// with other properties or foreign keys is returned like any other. <see cref="EfCoreIsolationOptions.OnUnmarkedEntityType"/>
+    /// It returns the types to mark, which are the roots of inheritance hierarchies. A derived type and an owned type are
+    /// left out, as each follows its hierarchy's root or its owner. So is the join entity type of a many-to-many
+    /// relationship with a tenant-owned type, whose rows <c>UseTenantry()</c> filters through that type (unless a query
+    /// filter of the application's on that type reads other entities), and one that holds only the foreign keys to two
+    /// shared types. <see cref="EfCoreIsolationOptions.OnUnmarkedEntityType"/>
     /// decides what <c>UseTenantry()</c> does with a model that has a tenant-owned entity type and types on this
     /// list.
     /// </remarks>
@@ -102,11 +103,17 @@ public static class TenantModel
             .. model.GetEntityTypes().Where(entityType =>
                 entityType.BaseType is null &&
                 !entityType.IsOwned() &&
-                !IsJoinEntityType(entityType) &&
+                !IsIsolatedJoin(entityType) &&
                 !IsTenantOwned(entityType) &&
                 !IsSharedAcrossTenants(entityType)),
         ];
     }
+
+    // A join entity type whose rows the tenant-owned type it joins isolates, or one that only joins shared types.
+    private static bool IsIsolatedJoin(IReadOnlyEntityType entityType) =>
+        TenantEntityTypes.TenantOwnedJoinEnds(entityType).Any()
+            ? JoinFilter.IsFiltered(entityType)
+            : IsJoinEntityType(entityType);
 
     // The join entity type of a many-to-many relationship that holds nothing but the join: its foreign keys are the two
     // its skip navigations go through, and every property is part of one of them. A join with data of its own, or

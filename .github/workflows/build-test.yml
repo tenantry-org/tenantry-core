@@ -29,8 +29,87 @@ env:
   AdvisoriesAsErrors: ${{ inputs.advisories_as_errors }}   # MSBuild reads it as a property
 
 jobs:
+  # The packages a release or master's prerelease publishes. This job restores what src/ and the templates take and
+  # nothing else, and runs no test, so no package that only the tests, samples or tools use has run on the machine that
+  # builds what is published. The next job tests the same commit and checks these packages.
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # MinVer needs full history
+
+      - name: Setup .NET
+        # The SDK global.json names, which builds both target frameworks
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Show selected SDK
+        # A warning when it is not the one global.json names, since a runner image's newer 11.0 SDK is taken instead
+        run: |
+          selected="$(dotnet --version)"
+          named="$(jq -r .sdk.version global.json)"
+          echo "$selected"
+          if [ "$selected" != "$named" ]; then
+            echo "::warning::This run builds with the .NET SDK $selected, which the runner image has, not $named," \
+              "which global.json names"
+          fi
+
+      - name: Build and pack
+        # Each src project, then the dotnet new templates (templates/), which the solution leaves out. Packing the
+        # solution would warn about every other project.
+        run: |
+          for project in src/*/*.csproj; do
+            dotnet pack "$project" -c Release -o ./artifacts
+          done
+          dotnet pack templates/Tenantry.Templates.csproj -c Release -o ./artifacts
+
+      - name: Upload packages
+        # What release.yml's publish job and ci.yml's prerelease job publish, the latter without the templates package.
+        # Uploaded before the next steps run a tool, which could otherwise change them.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-packages
+          path: |
+            ./artifacts/*.nupkg
+            ./artifacts/*.snupkg
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Software bills of materials
+        # A CycloneDX SBOM per package, which the release attaches to the GitHub release with the packages' checksums
+        run: |
+          mkdir -p ./artifacts/sbom
+          for project in src/*/*.csproj templates/Tenantry.Templates.csproj; do
+            name="$(basename "$project" .csproj)"
+            package="$(ls ./artifacts/"$name".[0-9]*.nupkg)"
+            version="$(unzip -p "$package" '*.nuspec' | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -n 1)"
+            dotnet CycloneDX "$project" -o ./artifacts/sbom -fn "$name.cdx.json" -F Json -ed \
+              -st Library -sn "$name" -sv "$version" --set-nuget-purl
+          done
+
+      - name: Upload the software bills of materials
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-sboms
+          path: ./artifacts/sbom/*.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
   build-and-test:
     name: Build & Test
+    # Run even when Pack fails, and then fail at the download: a skipped job would count as passed where this check is
+    # required
+    needs: pack
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # Well above a normal run, so a hung step fails the job instead of holding the runner for GitHub's default 6 hours
     timeout-minutes: 30
@@ -126,26 +205,11 @@ jobs:
       - name: Coverage gate (>= 90% line coverage)
         run: bash scripts/check-coverage.sh 90
 
-      - name: Pack
-        # Each src project, then the dotnet new templates (templates/), which the solution leaves out, so their pack
-        # builds them. Packing the solution would warn about every other project.
-        run: |
-          for project in src/*/*.csproj; do
-            dotnet pack "$project" -c Release --no-build -o ./artifacts
-          done
-          dotnet pack templates/Tenantry.Templates.csproj -c Release -o ./artifacts
-
-      - name: Software bills of materials
-        # A CycloneDX SBOM per package, which the release attaches to the GitHub release with the packages' checksums
-        run: |
-          mkdir -p ./artifacts/sbom
-          for project in src/*/*.csproj templates/Tenantry.Templates.csproj; do
-            name="$(basename "$project" .csproj)"
-            package="$(ls ./artifacts/"$name".[0-9]*.nupkg)"
-            version="$(unzip -p "$package" '*.nuspec' | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -n 1)"
-            dotnet CycloneDX "$project" -o ./artifacts/sbom -fn "$name.cdx.json" -F Json -ed \
-              -st Library -sn "$name" -sv "$version" --set-nuget-purl
-          done
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-packages
+          path: ./artifacts
 
       - name: Check package dependency ranges
         # Fails on a dependency without its intended range: exact for a sibling whose internals it uses, a minimum only
@@ -171,28 +235,20 @@ jobs:
         run: bash scripts/smoke-templates.sh ./artifacts
         timeout-minutes: 10
 
+      - name: Follow the getting-started guide
+        # Its commands, its code and its requests, with the answers it promises (see the script)
+        run: bash scripts/check-getting-started.sh ./artifacts
+        timeout-minutes: 10
+
       - name: Check the documentation's code blocks
         # Every ```csharp block in the README and docs builds against these packages (see the script). The first
         # pattern names the package whose version the snippets reference.
         run: bash scripts/check-doc-snippets.sh ./artifacts 'Tenantry.Core' 'Tenantry.*'
 
-      - name: Upload packages
-        # The release job publishes exactly these packages: the ones built, tested and checked above. On master,
-        # ci.yml's prerelease job publishes them without the templates package.
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: nuget-packages
-          path: |
-            ./artifacts/*.nupkg
-            ./artifacts/*.snupkg
-            ./artifacts/sbom/*.cdx.json
-          if-no-files-found: error
-          retention-days: 7
-
   # The checks that need neither the tests nor the packages, beside the job above to shorten the run: the workflows and
   # scripts, the Dependabot configuration, the documentation's names and links, formatting, ReSharper's inspections, the
-  # API reference and the Native AOT publish. A caller's job that needs this workflow waits for both jobs (ci.yml's
-  # prerelease, release.yml's publish), and the packages come only from the job above.
+  # API reference and the Native AOT publish. A caller's job that needs this workflow waits for every job (ci.yml's
+  # prerelease, release.yml's publish), and the packages come only from the Pack job.
   checks:
     name: Checks and Native AOT
     runs-on: ubuntu-latest
@@ -244,6 +300,15 @@ jobs:
       - name: Check the Dependabot configuration
         # Its list of banded packages (version ranges, per-framework versions) must match the project files
         run: dotnet run scripts/check-dependabot.cs
+
+      - name: Check the note about unreleased documentation
+        # master's README and docs index say which version they document, and which is released (see the script)
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+        run: |
+          # A tag is on its release branch; a dry run's branch is the one it was started on
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then BRANCH="release/${BRANCH#v}"; fi
+          bash scripts/check-unreleased-note.sh "$BRANCH"
 
       - name: Check for removed names
         # The README, docs, samples and src name no API or package that no longer exists (eng/common/removed-names.txt)

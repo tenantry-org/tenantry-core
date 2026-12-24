@@ -525,7 +525,8 @@ public sealed class ResolutionTests
         await using var _ = app;
         using var client = app.GetTestClient();
 
-        (await client.GetStringAsync("/other-scheme", TestContext.Current.CancellationToken)).Should().Be("(none)");
+        // app.UseTenantry() signs the caller in with the endpoint's scheme first, as authorization will.
+        (await client.GetStringAsync("/other-scheme", TestContext.Current.CancellationToken)).Should().Be("acme");
         (await client.GetStringAsync("/sign-in", TestContext.Current.CancellationToken)).Should().Be("signed in");
 
         logs.For(1008).Should().BeEmpty();
@@ -933,6 +934,8 @@ public sealed class ResolutionTests
         // shared resolver as an instance.
         public Task Disposed => _disposed.Task;
 
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<string?>("acme");
 
@@ -941,6 +944,8 @@ public sealed class ResolutionTests
 
     private sealed class ScopedResolver(RequestServices services) : ITenantResolver
     {
+        public bool RequiresUser => false;
+
         public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
         {
             context.Items["resolver"] = services;

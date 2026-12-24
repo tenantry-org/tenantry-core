@@ -10,6 +10,8 @@ namespace Tenantry.AspNetCore.Internal;
 /// </summary>
 internal sealed class PropagationHeaderTenantResolver(Func<HttpContext, bool> isTrustedCaller) : ITenantResolver
 {
+    public bool RequiresUser => true;
+
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
         context.Request.Headers.TryGetValue(TenantPropagation.HeaderName, out var values) && isTrustedCaller(context)
             ? RequestValues.Single(values)

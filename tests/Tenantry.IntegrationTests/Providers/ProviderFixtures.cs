@@ -24,7 +24,7 @@ public abstract class DatabaseFixture : IAsyncLifetime
 {
     protected abstract IDatabaseContainer Container { get; }
 
-    public string ConnectionString => Container.GetConnectionString();
+    public virtual string ConnectionString => Container.GetConnectionString();
 
     public abstract DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder options);
 
@@ -40,7 +40,8 @@ public abstract class DatabaseFixture : IAsyncLifetime
         {
             await DatabaseContainers.StartedAsync(Container);
 
-            var options = UseProvider(new DbContextOptionsBuilder<ProviderOrdersContext>());
+            // Not cached: EF Core refuses a process a 21st set of internal services, and these options are used only here.
+            var options = UseProvider(new DbContextOptionsBuilder<ProviderOrdersContext>()).EnableServiceProviderCaching(false);
             await using ProviderOrdersContext db = new((DbContextOptions<ProviderOrdersContext>)options.Options);
             await db.Database.EnsureCreatedAsync();
         }
@@ -112,7 +113,7 @@ internal static partial class DatabaseContainers
         }
     }
 
-    // MySqlProviderTests.cs adds MySQL's container; a framework without a MySQL provider leaves that file out.
+    // MySqlProviderTests.cs adds MySQL's container.
     static partial void AddMySql(List<(string Name, IDatabaseContainer Container)> containers);
 }
 
@@ -185,6 +186,36 @@ public sealed class ProviderTag : ITenantEntity<string>
     public List<ProviderPost> Posts { get; } = [];
 }
 
+public sealed class ProviderCustomer : ITenantEntity<string>
+{
+    public int Id { get; set; }
+
+    [MaxLength(64)]
+    public string TenantId { get; set; } = string.Empty;
+}
+
+// References a customer by its id alone, as EF Core does by default.
+public sealed class ProviderInvoice : ITenantEntity<string>
+{
+    public int Id { get; set; }
+
+    [MaxLength(64)]
+    public string TenantId { get; set; } = string.Empty;
+
+    public int CustomerId { get; set; }
+}
+
+// References a customer by its tenant and id, so the database refuses another tenant's.
+public sealed class ProviderCheckedInvoice : ITenantEntity<string>
+{
+    public int Id { get; set; }
+
+    [MaxLength(64)]
+    public string TenantId { get; set; } = string.Empty;
+
+    public int CustomerId { get; set; }
+}
+
 public sealed class ProviderOrdersContext(DbContextOptions<ProviderOrdersContext> options)
     : DbContext(options)
 {
@@ -199,5 +230,9 @@ public sealed class ProviderOrdersContext(DbContextOptions<ProviderOrdersContext
         modelBuilder.Entity<ProviderAnimal>().UseTptMappingStrategy().ToTable("ProviderAnimals");
         modelBuilder.Entity<ProviderDog>().ToTable("ProviderDogs");
         modelBuilder.Entity<ProviderPost>().HasMany(p => p.Tags).WithMany(t => t.Posts);
+        modelBuilder.Entity<ProviderInvoice>().HasOne<ProviderCustomer>().WithMany().HasForeignKey(i => i.CustomerId);
+        modelBuilder.Entity<ProviderCheckedInvoice>().HasOne<ProviderCustomer>().WithMany()
+            .HasForeignKey(i => new { i.TenantId, i.CustomerId })
+            .HasPrincipalKey(c => new { c.TenantId, c.Id });
     }
 }

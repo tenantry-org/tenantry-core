@@ -145,7 +145,7 @@ public sealed class PooledContextTests : IDisposable
     [Fact]
     public async Task ContextWithoutAnApplicationServiceProvider_BuildsItsModel_ButExplainsWhyItCannotQuery()
     {
-        var options = new DbContextOptionsBuilder<PooledOrdersContext>().UseSqlite(_connectionString).UseTenantry().Options;
+        var options = TestDbOptions.For<PooledOrdersContext>().UseSqlite(_connectionString).UseTenantry().Options;
         await using var db = new PooledOrdersContext(options);
 
         // Design-time tools build the model without the application's services.

@@ -69,7 +69,7 @@ public sealed class DatabaseValuesQueryShapeTests : IDisposable
     // Runs the call on a context without Tenantry and returns the query EF Core compiled for it.
     private async Task<Expression> CaptureAsync(Func<TestDbContext, Task> run)
     {
-        var options = new DbContextOptionsBuilder<TestDbContext>().UseSqlite(_connection).AddInterceptors(_capture).Options;
+        var options = TestDbOptions.For<TestDbContext>().UseSqlite(_connection).AddInterceptors(_capture).Options;
         await using TestDbContext db = new(options);
         await db.Database.EnsureCreatedAsync();
 

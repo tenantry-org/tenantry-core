@@ -1,4 +1,5 @@
 using Tenantry.AspNetCore;
+using Tenantry.AspNetCore.Internal;
 
 namespace Microsoft.AspNetCore.Builder;
 
@@ -14,16 +15,23 @@ public static class TenantryEndpointConventionBuilderExtensions
     /// <param name="builder">The endpoint, or group of endpoints, to configure.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
     /// <remarks>
-    /// With both this and <c>AllowMissingTenant</c> on an endpoint, the one added last wins. On
-    /// <c>MapControllers()</c> or <c>MapRazorPages()</c>, it applies to the actions and pages without a
-    /// <see cref="RequireTenantAttribute"/> or <see cref="AllowMissingTenantAttribute"/> on their controller, action
-    /// or page, which wins over it.
+    /// <para>
+    /// With both this and <c>AllowMissingTenant</c> on an endpoint, the one added last wins. A
+    /// <see cref="RequireTenantAttribute"/> or <see cref="AllowMissingTenantAttribute"/> on a controller, action, Razor
+    /// Page, Razor component or hub wins over it, so on <c>MapControllers()</c> and the like it applies to those without
+    /// one.
+    /// </para>
+    /// <para>
+    /// A request that reaches the endpoint without passing <c>app.UseTenantry()</c>, in another branch of the pipeline or
+    /// because the endpoint short-circuits, gets <c>500</c>, and log event 1017 says why.
+    /// </para>
     /// </remarks>
     public static TBuilder RequireTenant<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.WithMetadata(new RequireTenantAttribute());
+        TenantRequirement.Enforce(builder);
         return builder;
     }
 
@@ -34,10 +42,10 @@ public static class TenantryEndpointConventionBuilderExtensions
     /// <param name="builder">The endpoint, or group of endpoints, to configure.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
     /// <remarks>
-    /// With both this and <c>RequireTenant</c> on an endpoint, the one added last wins. On
-    /// <c>MapControllers()</c> or <c>MapRazorPages()</c>, it applies to the actions and pages without a
-    /// <see cref="RequireTenantAttribute"/> or <see cref="AllowMissingTenantAttribute"/> on their controller, action
-    /// or page, which wins over it.
+    /// With both this and <c>RequireTenant</c> on an endpoint, the one added last wins. A
+    /// <see cref="RequireTenantAttribute"/> or <see cref="AllowMissingTenantAttribute"/> on a controller, action, Razor
+    /// Page, Razor component or hub wins over it, so on <c>MapControllers()</c> and the like it applies to those without
+    /// one.
     /// </remarks>
     public static TBuilder AllowMissingTenant<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder

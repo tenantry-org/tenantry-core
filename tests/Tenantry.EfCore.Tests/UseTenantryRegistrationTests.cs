@@ -33,7 +33,7 @@ public sealed class UseTenantryRegistrationTests : IDisposable
 
         DbContextOptions<TestDbContext> Options(bool maintenance)
         {
-            var builder = new DbContextOptionsBuilder<TestDbContext>().UseSqlite(_connection).UseApplicationServiceProvider(services);
+            var builder = TestDbOptions.For<TestDbContext>().UseSqlite(_connection).UseApplicationServiceProvider(services);
             return (maintenance ? builder.UseTenantry(o => o.OnMissingTenant = MissingTenantBehavior.Allow) : builder.UseTenantry()).Options;
         }
 
@@ -58,7 +58,7 @@ public sealed class UseTenantryRegistrationTests : IDisposable
             TestTenantContext.Empty().AsNone(),
             new EfCoreIsolationOptions { OnSaveWithoutTransaction = SaveWithoutTransactionBehavior.Reject });
 
-        var options = new DbContextOptionsBuilder<TestDbContext>()
+        var options = TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry(o => o.OnMissingTenant = MissingTenantBehavior.Warn)
@@ -96,7 +96,7 @@ public sealed class UseTenantryRegistrationTests : IDisposable
     [Fact]
     public void UseTenantry_AddsTheInterceptorsAndTheExtension()
     {
-        var options = new DbContextOptionsBuilder<TestDbContext>()
+        var options = TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(DbContextFactory.Services(new TestTenantContext()))
             .UseTenantry()
@@ -110,7 +110,7 @@ public sealed class UseTenantryRegistrationTests : IDisposable
     [Fact]
     public void UseTenantry_BeforeTheApplicationsServices_AddsAGuardThatReadsTheirOptionsOnEachCommand()
     {
-        var options = new DbContextOptionsBuilder<TestDbContext>().UseSqlite(_connection).UseTenantry().Options;
+        var options = TestDbOptions.For<TestDbContext>().UseSqlite(_connection).UseTenantry().Options;
 
         options.FindExtension<TenantryOptionsExtension>()!.Isolation.Should().BeNull();
         options.FindExtension<CoreOptionsExtension>()!.Interceptors.Should().Contain(UncapturedIsolationGuard.Instance);
@@ -124,7 +124,7 @@ public sealed class UseTenantryRegistrationTests : IDisposable
             new TestTenantContext(),
             configure: collection => collection.AddSingleton<ITenantDbContextOptionsContributor>(contributor));
 
-        var options = new DbContextOptionsBuilder<TestDbContext>()
+        var options = TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)
             .UseTenantry()

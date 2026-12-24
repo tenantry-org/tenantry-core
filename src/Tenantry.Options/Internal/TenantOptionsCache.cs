@@ -63,7 +63,7 @@ internal sealed class CurrentTenantId<TKey>(ITenantContextSetter<TKey> tenantCon
                 return formatted.Text;
             }
 
-            formatted = new FormattedId(tenant.TenantId, TenantIds.Format(tenant.TenantId));
+            formatted = new FormattedId(tenant.TenantId, TenantIds.FormatExact(tenant.TenantId));
             _formatted.AddOrUpdate(tenant, formatted);
             return formatted.Text;
         }
@@ -345,7 +345,7 @@ internal sealed class TenantOptionsInvalidation<TKey>(TenantOptionsCaches caches
 {
     public ValueTask InvalidateAsync(TKey tenantId, CancellationToken cancellationToken)
     {
-        caches.Remove(TenantIds.Format(tenantId));
+        caches.Remove(TenantIds.FormatExact(tenantId));
         return ValueTask.CompletedTask;
     }
 

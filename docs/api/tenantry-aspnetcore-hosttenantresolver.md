@@ -36,6 +36,20 @@ Parameters:
 
 - `options` [`HostTenantResolverOptions`](tenantry-aspnetcore-hosttenantresolveroptions.md): The domains whose hosts are not tenants.
 
+## Properties
+
+### `RequiresUser`
+
+Whether this resolver reads the signed-in user (`User`), so it can run only after authentication.
+
+```csharp
+public bool RequiresUser { get; }
+```
+
+Value: `bool`
+
+With `app.UseTenantResolution()`, resolution stops at the first such resolver until authentication has run, so a resolver added after it, such as a header one, never wins over it. A resolver that wraps another returns the other's value. If this wrongly returns [false](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool), a client can choose the tenant with a header the user's own tenant should have won over.
+
 ## Methods
 
 ### `ResolveAsync(HttpContext, CancellationToken)`

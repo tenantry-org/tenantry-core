@@ -13,6 +13,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\..\templates\content\tenantry-api\*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="..\..\templates\content\tenantry-api\Migrations\*.cs" Link="Migrations\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -39,11 +39,7 @@ internal static class DatabaseValuesQuery
     internal static MethodCallExpression? FindIgnoreQueryFilters(MethodCallExpression node, TenantIsolation isolation)
     {
         // Select<object, object[]>(Where<object>(IgnoreQueryFilters<T>(source), e => key), e => new object[] { … })
-        if (node.Method is not { Name: nameof(Queryable.Select), IsGenericMethod: true } select ||
-            select.DeclaringType != typeof(Queryable) ||
-            select.GetGenericArguments() is not [var element, var result] ||
-            element != typeof(object) ||
-            result != typeof(object[]) ||
+        if (!IsProjectionToValues(node) ||
             ExecuteUpdateSetterReader.AsLambda(node.Arguments[1]) is not { Body: NewArrayExpression { NodeType: ExpressionType.NewArrayInit } })
         {
             return null;
@@ -59,6 +55,14 @@ internal static class DatabaseValuesQuery
             : null;
     }
 
+    // Select<object, object[]>
+    private static bool IsProjectionToValues(MethodCallExpression node) =>
+        node.Method is { Name: nameof(Queryable.Select), IsGenericMethod: true } select &&
+        select.DeclaringType == typeof(Queryable) &&
+        select.GetGenericArguments() is [var element, var result] &&
+        element == typeof(object) &&
+        result == typeof(object[]);
+
     // An owned entity type's values are read through its owner's query root, so the owner's filter covers it.
     private static bool ReadsTenantEntity(Expression source, TenantIsolation isolation)
     {
@@ -73,12 +77,39 @@ internal static class DatabaseValuesQuery
         {
             if (FindIgnoreQueryFilters(node, isolation) is not { } ignore)
             {
+                ThrowIfUnrecognised(node);
                 return base.VisitMethodCall(node);
             }
 
             var where = (MethodCallExpression)node.Arguments[0];
 
             return node.Update(null, [where.Update(null, [KeepFilters(ignore), where.Arguments[1]]), node.Arguments[1]]);
+        }
+
+        // A projection to object[] of a tenant-owned entity type read as IQueryable<object> without its filters is a
+        // database-values query, in a shape FindIgnoreQueryFilters does not know, as a new EF Core version could bring.
+        private void ThrowIfUnrecognised(MethodCallExpression node)
+        {
+            if (!IsProjectionToValues(node))
+            {
+                return;
+            }
+
+            for (var source = node.Arguments[0]; source is MethodCallExpression { Arguments.Count: > 0 } call; source = call.Arguments[0])
+            {
+                if (call is { Method.Name: nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters), Arguments.Count: 1 } &&
+                    call.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
+                    ReadsTenantEntity(call.Arguments[0], isolation))
+                {
+                    throw new TenantIsolationViolationException(
+                        TenantIsolationViolationKind.ModelConfiguration,
+                        nameof(DbContext),
+                        "Tenantry does not recognise the query EF Core " +
+                        $"{typeof(DbContext).Assembly.GetName().Version?.ToString(3)} runs for Reload() or " +
+                        "GetDatabaseValues(), so it cannot keep the tenant filter on it, and the query could read another " +
+                        "tenant's row. Your EF Core version may be newer than your Tenantry version supports.");
+                }
+            }
         }
 
         // EF Core 10 names filters, and Tenantry names an unnamed one, so the others can still be ignored by name.
@@ -116,7 +147,8 @@ internal static class DatabaseValuesQuery
 
         protected override Expression VisitExtension(Expression node)
         {
-            if (node is EntityQueryRootExpression root && isolation.IsTenantEntity(root.EntityType.ClrType))
+            if (node is EntityQueryRootExpression root &&
+                (isolation.IsTenantEntity(root.EntityType.ClrType) || JoinFilter.IsFiltered(root.EntityType)))
             {
                 Found = true;
             }
