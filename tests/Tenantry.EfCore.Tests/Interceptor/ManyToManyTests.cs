@@ -3,6 +3,7 @@ using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Tenantry.EfCore.Internal;
 
 namespace Tenantry.EfCore.Tests.Interceptor;
 
@@ -570,16 +571,136 @@ public sealed class ManyToManyTests : IDisposable
         (await check.Set<Board>().Include(b => b.Badges).SingleAsync(TestContext.Current.CancellationToken)).Badges.Should().ContainSingle();
     }
 
+    // ── Reading and bulk writing the join rows themselves ──
+
     [Fact]
-    public async Task ExecuteDeleteOnTheJoinTable_IsNotGuarded()
+    public async Task TheJoinTablesOwnSet_HasOnlyTheCurrentTenantsRows()
     {
         await SeedAsync();
 
         _tenant.As("globex");
-        await using var db = await CreateAsync<ImplicitContext>();
-        var deleted = await db.Set<Dictionary<string, object>>("PostTag").ExecuteDeleteAsync(TestContext.Current.CancellationToken);
+        await using (var db = await CreateAsync<ImplicitContext>())
+        {
+            var links = db.Set<Dictionary<string, object>>("PostTag");
+            (await links.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+            (await links.ExecuteDeleteAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        }
 
-        deleted.Should().Be(2, "the join entity has no tenant filter: bulk writes of its rows are outside the guard");
+        _tenant.As("acme");
+        await using (var db = await CreateAsync<ImplicitContext>())
+        {
+            (await db.Set<Dictionary<string, object>>("PostTag").CountAsync(TestContext.Current.CancellationToken)).Should().Be(2);
+            (await db.Set<Post>().Include(p => p.Tags).SingleAsync(TestContext.Current.CancellationToken)).Tags.Should().HaveCount(2);
+            (await db.Set<Dictionary<string, object>>("PostTag").IgnoreQueryFilters().CountAsync(TestContext.Current.CancellationToken))
+                .Should().Be(2);
+        }
+
+        _tenant.AsNone();
+        await using var none = await CreateAsync<ImplicitContext>();
+        (await none.Set<Dictionary<string, object>>("PostTag").CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await none.Set<Dictionary<string, object>>("PostTag").IgnoreQueryFilters([TenantryQueryFilters.Tenant])
+            .CountAsync(TestContext.Current.CancellationToken)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AJoinClassWithDataOfItsOwn_IsReadAndBulkWrittenOnlyInItsTenant()
+    {
+        await SeedAsync<PayloadContext>();
+        var ct = TestContext.Current.CancellationToken;
+
+        _tenant.As("globex");
+        await using (var db = await CreateAsync<PayloadContext>())
+        {
+            (await db.Set<NotedPostTag>().Select(j => j.Note).ToListAsync(ct)).Should().BeEmpty();
+            (await db.Set<NotedPostTag>().ExecuteUpdateAsync(s => s.SetProperty(j => j.Note, "globex"), ct)).Should().Be(0);
+            (await db.Set<NotedPostTag>().FindAsync([1, 1], ct)).Should().BeNull();
+
+            // A stub with acme's key, whose database values EF Core reads without query filters.
+            var stub = db.Attach(new NotedPostTag { PostId = 1, TagId = 1 });
+            (await stub.GetDatabaseValuesAsync(ct)).Should().BeNull();
+        }
+
+        _tenant.As("acme");
+        await using (var db = await CreateAsync<PayloadContext>())
+        {
+            (await db.Set<NotedPostTag>().ExecuteUpdateAsync(s => s.SetProperty(j => j.Note, "acme"), ct)).Should().Be(2);
+            var row = await db.Set<NotedPostTag>().FirstAsync(ct);
+            (await db.Entry(row).GetDatabaseValuesAsync(ct))!.GetValue<string>(nameof(NotedPostTag.Note)).Should().Be("acme");
+        }
+    }
+
+    [Fact]
+    public async Task EveryShapeOfJoin_HasTheTenantFilter()
+    {
+        _tenant.As("acme");
+        await AssertFilteredAsync<SharedEndContext>();
+        await AssertFilteredAsync<SelfContext>();
+        await AssertFilteredAsync<CompositeContext>();
+        await AssertFilteredAsync<DerivedEndContext>();
+        await AssertFilteredAsync<TenantKeyContext>();
+        await AssertFilteredAsync<UnidirectionalContext>();
+        await AssertFilteredAsync<ExplicitContext>();
+
+        async Task AssertFilteredAsync<TContext>()
+            where TContext : DbContext
+        {
+            await using var db = await CreateAsync<TContext>();
+            var join = db.Model.GetEntityTypes().Single(type => TenantEntityTypes.TenantOwnedJoinEnds(type).Any());
+            join.GetDeclaredQueryFilters().Should().ContainSingle(filter => filter.Key == TenantryQueryFilters.Tenant, typeof(TContext).Name);
+            TenantModel.FindUnisolatedEntityTypes(db.Model).Should().NotContain(join);
+
+            // The filter translates, and names the tenant.
+            var sql = join.HasSharedClrType
+                ? db.Set<Dictionary<string, object>>(join.Name).ToQueryString()
+                : db.Set<PlainPostTag>().ToQueryString();
+            sql.Should().Contain("TenantId\" = @");
+        }
+    }
+
+    [Fact]
+    public async Task AJoinWhoseForeignKeyHasTheTenantId_IsFilteredWithoutReadingTheEnd()
+    {
+        _tenant.As("acme");
+        await using var db = await CreateAsync<TenantKeyContext>();
+        var join = db.Model.GetEntityTypes().Single(type => TenantEntityTypes.TenantOwnedJoinEnds(type).Any());
+
+        db.Set<Dictionary<string, object>>(join.Name).ToQueryString().Should().NotContain("EXISTS");
+    }
+
+    [Fact]
+    public async Task AnEndWhoseOwnFilterReadsTheJoinRows_IsNotReadByTheirFilter()
+    {
+        // project => project.Members.Any(…) on both ends. A filter that read either end would never stop expanding.
+        _tenant.As("acme");
+        await using var db = await CreateAsync<CyclicContext>();
+        db.Add(new Post { Id = 1, Tags = { new Tag { Id = 1 } } });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        (await db.Set<Post>().CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
+        (await db.Set<Dictionary<string, object>>("PostTag").CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
+        TenantModel.FindUnisolatedEntityTypes(db.Model).Should().ContainSingle(type => type.Name == "PostTag");
+    }
+
+    [Fact]
+    public async Task AnEndWithASimpleFilter_IsPassedOverForOneWithout()
+    {
+        _tenant.As("acme");
+        await using var db = await CreateAsync<FilteredEndContext>();
+        db.Add(new Post { Id = 1, Tags = { new Tag { Id = 1 } } });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        (await db.Set<Post>().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0, "its filter hides post 1");
+        (await db.Set<Dictionary<string, object>>("PostTag").CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AJoinMarkedAsShared_HasNoTenantFilter()
+    {
+        await SeedAsync<SharedJoinContext>();
+
+        _tenant.As("globex");
+        await using var db = await CreateAsync<SharedJoinContext>();
+        (await db.Set<PlainPostTag>().CountAsync(TestContext.Current.CancellationToken)).Should().Be(2);
     }
 
     // ── Helpers ──
@@ -881,6 +1002,34 @@ public sealed class ManyToManyTests : IDisposable
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Post>().HasMany(p => p.Tags).WithMany(t => t.Posts);
+        }
+    }
+
+    public sealed class CyclicContext(DbContextOptions<CyclicContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Post>().HasMany(p => p.Tags).WithMany(t => t.Posts);
+            modelBuilder.Entity<Post>().HasQueryFilter(p => p.Tags.Any(t => t.Id > 0));
+            modelBuilder.Entity<Tag>().HasQueryFilter(t => Set<Dictionary<string, object>>("PostTag").Any());
+        }
+    }
+
+    public sealed class FilteredEndContext(DbContextOptions<FilteredEndContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Post>().HasMany(p => p.Tags).WithMany(t => t.Posts);
+            modelBuilder.Entity<Post>().HasQueryFilter(p => p.Id > 1);
+        }
+    }
+
+    public sealed class SharedJoinContext(DbContextOptions<SharedJoinContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Post>().HasMany(p => p.Tags).WithMany(t => t.Posts).UsingEntity<PlainPostTag>();
+            modelBuilder.Entity<PlainPostTag>().IsSharedAcrossTenants();
         }
     }
 

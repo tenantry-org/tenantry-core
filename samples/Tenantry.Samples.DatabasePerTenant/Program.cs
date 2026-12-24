@@ -35,7 +35,7 @@ builder.Services.AddTenantry<string>(tenant =>
         options.GetConnectionString = t => $"Data Source=tenant-{t.TenantId}.db");
 
     // No connection string here: each context gets the current tenant's. It also uses UseTenantry().
-    tenant.AddDbContextPerTenantDatabase<NotesDbContext>((_, options) => options.UseSqlite(), pooled: true);
+    tenant.AddDbContextPerTenantDatabase<NotesDbContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = true);
 });
 
 using var host = builder.Build();

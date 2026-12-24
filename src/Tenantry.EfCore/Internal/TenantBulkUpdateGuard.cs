@@ -103,6 +103,7 @@ internal static class TenantBulkUpdateGuard
             {
                 MemberExpression access => (access.Expression, access.Member, access.Member.Name),
                 MethodCallExpression call when IsEfProperty(call) => (call.Arguments[0], null, ReadPropertyName(call.Arguments[1])),
+                MethodCallExpression { Method.Name: "get_Item", Object: { } entity, Arguments: [var key] } => (entity, null, ReadPropertyName(key)),
                 _ => (null, null, null),
             };
 
@@ -117,7 +118,7 @@ internal static class TenantBulkUpdateGuard
                 if (name is null)
                 {
                     Reject(entityType, $"ExecuteUpdate cannot check a setter on tenant-owned entity '{entityType.Name}': " +
-                                       "its EF.Property name could not be read, so it may set TenantId.");
+                                       "the name in its EF.Property or indexer could not be read, so it may set TenantId.");
                 }
 
                 if (name == TenantIdProperty)

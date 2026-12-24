@@ -22,7 +22,13 @@ public static class TenantryWarnings
     /// </summary>
     public const int OrdinaryOptionsReadAsTenant = 2008;
 
-    private static readonly int[] Ignorable = [StringTenantIdCollation, OrdinaryOptionsReadAsTenant];
+    /// <summary>
+    /// Event 2010, from Tenantry.EfCore: deleting a row of an entity type every tenant shares also deletes the
+    /// tenants' rows that reference it, which is EF Core's default for a required relationship.
+    /// </summary>
+    public const int SharedRowCascade = 2010;
+
+    private static readonly int[] Ignorable = [StringTenantIdCollation, OrdinaryOptionsReadAsTenant, SharedRowCascade];
 
     // Tenantry's own events are 1000 to 2999. Tenantry.Pro's are 3000 to 9999, and other integrations' 10000 and above
     // (docs/diagnostics.md).
@@ -88,7 +94,7 @@ public static class TenantryWarnings
             if (!Ignorable.Contains(eventId) && !registered.Contains(eventId))
             {
                 throw new ArgumentException(
-                    $"Tenantry cannot ignore event {eventId}. IgnoreWarnings accepts {string.Join(" and ", Ignorable)} " +
+                    $"Tenantry cannot ignore event {eventId}. IgnoreWarnings accepts {string.Join(", ", Ignorable)} " +
                     "(TenantryWarnings) and the ids an integration registered before it was called" +
                     $" ({(registered.Count == 0 ? "none" : string.Join(", ", registered.Order()))}). The " +
                     "documentation's diagnostics page says how each other warning is turned off.",

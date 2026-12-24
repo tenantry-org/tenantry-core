@@ -31,6 +31,13 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Microsoft.Extensions.DependencyInjection.TenantryEfCoreTenantBuilderExtensions.AddDbContextPerTenantDatabase``1(Tenantry.ITenantBuilder,System.Action{System.IServiceProvider,Microsoft.EntityFrameworkCore.DbContextOptionsBuilder},System.Boolean,System.Int32)</Target>
+    <Left>lib/net10.0/Tenantry.EfCore.dll</Left>
+    <Right>lib/net10.0/Tenantry.EfCore.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Tenantry.EfCore.EfCoreIsolationOptions.get_OnMissingTenant</Target>
     <Left>lib/net10.0/Tenantry.EfCore.dll</Left>
     <Right>lib/net10.0/Tenantry.EfCore.dll</Right>

@@ -66,6 +66,9 @@ Isolation is working: a modified or deleted entity, or an added one that names a
 other than the current one. `Kind` is `EntityWrite`, `ExpectedTenantId` is the current tenant, and `OffendingTenantId`
 is the entity's tenant, or `null` when Tenantry could not read it.
 
+- You built the entity, from a request body for example, and passed it to `Update`, `Remove` or `Attach` without a
+  `TenantId`. The message says so ("has no TenantId, so it was not loaded"), and event 2011 is logged instead of 2001.
+  Load the entity and change it. `db.Entry(loaded).CurrentValues.SetValues(request)` copies a request's values onto it.
 - You loaded the entity in one tenant's scope and changed it in another's. Work inside the owning tenant's scope.
 - You set `TenantId` to another tenant. Leave it to the interceptor.
 - For admin work across tenants, use a fresh `DbContext` in each tenant's scope, or `IgnoreQueryFilters()` for reads.

@@ -63,4 +63,25 @@ internal static partial class TenantIsolationLog
         "builds",
         EventName = "StringTenantIdCollation")]
     public static partial void StringTenantIdCollation(ILogger logger, string context, string tables);
+
+    [LoggerMessage(2009, LogLevel.Warning,
+        "'{Context}' lets every tenant read and change the rows of entity types that belong to a tenant's row: " +
+        "{EntityTypes}. Each has a required foreign key to a tenant-owned entity type and is not tenant-owned itself. " +
+        "Implement ITenantEntity on it, or mark it with [SharedAcrossTenants] or IsSharedAcrossTenants() if every tenant " +
+        "may see its rows. Logged once for each model EF Core builds",
+        EventName = "DependentsNotIsolated")]
+    public static partial void DependentsNotIsolated(ILogger logger, string context, string entityTypes);
+
+    [LoggerMessage(2010, LogLevel.Warning,
+        "In '{Context}', deleting a shared row also deletes every tenant's rows that reference it: {Relationships}. " +
+        "Configure them with OnDelete(DeleteBehavior.Restrict), or, if this is meant, ignore this warning with " +
+        "IgnoreWarnings(TenantryWarnings.SharedRowCascade). Logged once for each model EF Core builds",
+        EventName = "SharedRowCascade")]
+    public static partial void SharedRowCascade(ILogger logger, string context, string relationships);
+
+    [LoggerMessage(2011, LogLevel.Warning,
+        "SaveChanges refused a {State} '{EntityType}' without a TenantId in tenant '{TenantId}': the application built it " +
+        "instead of loading it",
+        EventName = "ChangeWithoutTenantId")]
+    public static partial void ChangeWithoutTenantId(ILogger logger, string state, string entityType, string tenantId);
 }

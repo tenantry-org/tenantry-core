@@ -3,7 +3,7 @@ name: Dependency lanes
 # The latest lane: every version range restored at the newest release in its major, then the full build and
 # test suite on every target framework and database provider (scripts/test-latest-dependencies.sh). It catches
 # a new release inside a range that breaks us before a consumer updates to it. The integration tests also take the
-# providers' ADO.NET drivers (Npgsql, Microsoft.Data.SqlClient, MySql.Data) at their newest there
+# providers' ADO.NET drivers (Npgsql, Microsoft.Data.SqlClient, MySqlConnector, MySql.Data) at their newest there
 # (Directory.Packages.props). The lowest end of each range is CI's job (scripts/check-dependency-floors.cs). The
 # resolved versions are kept as an artifact.
 #

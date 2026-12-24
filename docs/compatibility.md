@@ -39,9 +39,12 @@ These combinations run the write-isolation suite against a real database on ever
 | SQLite (in-memory) | `Microsoft.EntityFrameworkCore.Sqlite` | .NET 10, 11 | Tested (unit suite) |
 | SQL Server 2022 | `Microsoft.EntityFrameworkCore.SqlServer` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
 | PostgreSQL 16 | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.3, 11.0.0 | .NET 10, 11 | Tested |
+| MySQL 8.4 | `Microting.EntityFrameworkCore.MySql` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
 | MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) 10.0.9 | .NET 10 | Tested |
-| MySQL / MariaDB | `Pomelo.EntityFrameworkCore.MySql` | .NET 10 | Not tested (no EF Core 10 release) |
-| MySQL / MariaDB | any | .NET 11 | Not tested (Pomelo has no EF Core 11 release, and Oracle's `MySql.EntityFrameworkCore` only 11.0.0-preview, built against an EF Core 11 preview) |
+| MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) | .NET 11 | Not tested (only a preview, built against an EF Core 11 preview) |
+
+`Microting.EntityFrameworkCore.MySql` is a maintained fork of `Pomelo.EntityFrameworkCore.MySql`, which has no release for
+EF Core 10 or later. It keeps Pomelo's API and its MIT licence.
 
 Each framework runs the suite with its own EF Core version. MariaDB is not tested.
 
@@ -91,8 +94,7 @@ weekly run takes the newest release of each major. If a release changed one:
 - The expressions of `ExecuteUpdate` setters: Tenantry would reject every `ExecuteUpdate`.
 - The name EF Core gives a failed transaction operation: Tenantry would refuse the commit after any failed transaction
   operation that follows a save relying on a tenant check.
-- The query behind `GetDatabaseValues()` and `Reload()`: they would read another tenant's row by its key, as they do
-  without Tenantry.
+- The query behind `GetDatabaseValues()` and `Reload()`: Tenantry would refuse every such read.
 
 ### The write-isolation suite
 
@@ -102,12 +104,12 @@ and a database per tenant.
 
 Every build runs it against the versions in the table: the oldest release of each provider that the tests allow, with
 the ADO.NET driver that provider requires at the least. The server images are pinned: SQL Server 2022 CU27,
-PostgreSQL 16.15 and MySQL 8.4.11. Only these versions run on every build.
+PostgreSQL 16.16 and MySQL 8.4.13. Only these versions run on every build.
 
 Each week two more runs report what has changed since, so they find a break soon after a release:
 
 - The newest release of each provider within its major, against the pinned images. It runs with the newest ADO.NET
-  driver an application can update to: Npgsql in the major its provider supports,
-  `Microsoft.Data.SqlClient` and `MySql.Data` at their newest release.
+  driver an application can update to: Npgsql and MySqlConnector in the major
+  their provider supports, `Microsoft.Data.SqlClient` and `MySql.Data` at their newest release.
 - The pinned packages against the newest server releases: SQL Server 2025, the latest PostgreSQL and MySQL releases,
   and MySQL's long-term support release.

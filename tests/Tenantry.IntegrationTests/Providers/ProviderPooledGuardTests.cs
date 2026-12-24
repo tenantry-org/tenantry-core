@@ -211,8 +211,7 @@ public abstract class ProviderPooledHiLoTests<TContext> : IAsyncLifetime
                     // These contexts have no migrations. EF Core 11 makes that an error before Migrate runs any SQL,
                     // which would stop the Migrate test before the guard is reached; EF Core 10 only logs it.
                     .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.MigrationsNotFound)),
-                pooled: true,
-                poolSize: 4);
+                contexts => (contexts.Pooled, contexts.PoolSize) = (true, 4));
         });
 
         return services.BuildServiceProvider();
@@ -428,8 +427,7 @@ public sealed class NpgsqlDataSourcePooledTests(PostgreSqlFixture fixture)
                         options.UseNpgsql(shared);
                     }
                 },
-                pooled: true,
-                poolSize: 4);
+                contexts => (contexts.Pooled, contexts.PoolSize) = (true, 4));
         });
 
         if (mode == "DataSourceInDi")

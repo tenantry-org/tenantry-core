@@ -39,7 +39,7 @@ Parameters:
 
 Returns: `IReadOnlyList<IReadOnlyEntityType>`
 
-It returns the types to mark, which are the roots of inheritance hierarchies. A derived type, an owned type and the join entity type of a many-to-many relationship that holds only the two foreign keys are left out: each follows the type it belongs to, its hierarchy's root, its owner or the entity types it joins. A join entity type with other properties or foreign keys is returned like any other. [`EfCoreIsolationOptions.OnUnmarkedEntityType`](tenantry-efcore-efcoreisolationoptions.md) decides what `UseTenantry()` does with a model that has a tenant-owned entity type and types on this list.
+It returns the types to mark, which are the roots of inheritance hierarchies. A derived type and an owned type are left out, as each follows its hierarchy's root or its owner. So is the join entity type of a many-to-many relationship with a tenant-owned type, whose rows `UseTenantry()` filters through that type (unless a query filter of the application's on that type reads other entities), and one that holds only the foreign keys to two shared types. [`EfCoreIsolationOptions.OnUnmarkedEntityType`](tenantry-efcore-efcoreisolationoptions.md) decides what `UseTenantry()` does with a model that has a tenant-owned entity type and types on this list.
 
 ### `HasTenantOwnedEntityTypes(IReadOnlyModel)`
 

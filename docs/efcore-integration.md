@@ -246,7 +246,7 @@ builder.Services.AddTenantry<string>(tenant => tenant
     .UseStore<AppTenantStore>()
     .UseConnectionStrings(options =>
         options.GetConnectionString = t => $"Server=db;Database=app_{t.TenantId};Integrated Security=true")
-    .AddDbContextPerTenantDatabase<AppDbContext>((sp, options) => options.UseSqlServer(), pooled: true));
+    .AddDbContextPerTenantDatabase<AppDbContext>((sp, options) => options.UseSqlServer(), contexts => contexts.Pooled = true));
 ```
 
 - It registers a scoped `AppDbContext` and an `IDbContextFactory<AppDbContext>`. Use it instead of `AddDbContext`,
@@ -255,8 +255,13 @@ builder.Services.AddTenantry<string>(tenant => tenant
   singleton, as the factory is one.
 - It applies `UseTenantry()` before your configuration, so interceptors you add there run after Tenantry's. They see
   new entities already stamped, and their changes are not checked.
-- `pooled: true` pools contexts as `AddDbContextPool` does, so the context needs a constructor that takes only its
-  options. Unpooled, it can take other services.
+- `Pooled = true` pools contexts as `AddDbContextPool` does, with a pool for each tenant database, so the context needs
+  a constructor that takes only its options. Unpooled, it can take other services.
+- The callback runs once for each tenant database, with the connection string already in the options, so what a provider
+  builds from it is the tenant's own, such as the data source behind Npgsql's `MapEnum`, `UseNodaTime` and
+  `ConfigureDataSource`. The options and pools of the 1,000 databases used last are kept
+  ([`TenantDatabaseOptions`](api/tenantry-efcore-tenantdatabaseoptions.md)).
+- `ConfigureDbContext<AppDbContext>` applies here too. It must register a singleton, its default.
 - Creating a context with no current tenant throws `TenantNotResolvedException` (for `dotnet ef`, see
   [Migrations](#migrations)).
 - With only `GetConnectionStringAsync`, the scoped context can still be injected, but only asynchronous calls
@@ -313,10 +318,14 @@ using Microsoft.EntityFrameworkCore;
 foreach (var tenant in await tenants.GetAllTenantsAsync(cancellationToken))
 {
     await using var scope = scopes.CreateScope(tenant);
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var contexts = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
+    await using var db = await contexts.CreateDbContextAsync(cancellationToken);
     await db.Database.MigrateAsync(cancellationToken);
 }
 ```
+
+Create the context with `CreateDbContextAsync`, not by injecting `AppDbContext`: it reads the connection string first,
+which `MigrateAsync` and `CanConnectAsync` need when it can only be read asynchronously.
 
 The loop leaves four things to you:
 
@@ -371,7 +380,9 @@ tenant.
 | LINQ queries | Yes | Limited to the current tenant; with no tenant they match nothing. |
 | `SaveChanges` insert, update, delete | Yes | Inserts are stamped; updates and deletes must belong to the current tenant, checked in memory and in the SQL `WHERE` clause. Without a tenant, `OnMissingTenant` applies. |
 | `ExecuteUpdate`, `ExecuteDelete` | Yes | Limited to the current tenant's rows; with no tenant they affect nothing. An `ExecuteUpdate` that sets `TenantId` throws ([Details](#executeupdate-and-executedelete)). |
-| Many-to-many join rows | Yes | Read through both ends' query filters. A save that adds, changes or deletes one confirms each tenant-owned end it names ([Many-to-many relationships](efcore-advanced.md#many-to-many-relationships)). |
+| Many-to-many join rows | Yes | Limited to the current tenant's, in a query of the join entity's own set and in `ExecuteUpdate` and `ExecuteDelete` on it too. A save that adds, changes or deletes one confirms each tenant-owned end it names ([Many-to-many relationships](efcore-advanced.md#many-to-many-relationships)). |
+| Foreign keys to another tenant's row | No | A save checks the rows it writes, not the rows they reference. Include `TenantId` in the foreign key, so that the database refuses one ([below](#references-between-tenant-owned-rows)). |
+| `HasData` | Refused without a `TenantId` | A migration inserts the rows without `SaveChanges`, so nothing stamps them ([Migrations](#migrations)). |
 | `IgnoreQueryFilters()` | No, by design | Removes the tenant filter from that query, so `ExecuteUpdate`/`ExecuteDelete` then affect every tenant. |
 | `FromSql`, `FromSqlRaw`, `FromSqlInterpolated` on a tenant-owned entity | Yes | EF Core applies the entity's query filters over your SQL, so it returns only the current tenant's rows; with no tenant, none. SQL that EF Core cannot wrap to add the filter, such as a stored procedure call, throws `InvalidOperationException`. |
 | `Database.SqlQuery`, `SqlQueryRaw`, `ExecuteSql`, `ExecuteSqlRaw`, `ExecuteSqlInterpolated` | No | They map to no entity type, so no filter applies, and no interceptor sees what they change. Add the tenant predicate yourself. |
@@ -380,6 +391,40 @@ tenant.
 | Entities a context already tracks | No | `Find` and `Local` answer from the change tracker, which keeps entities loaded for an earlier tenant; writing them is rejected. Use a context for one tenant, as a request or an `ITenantScopeFactory` scope gives you. |
 | Pooled contexts | Yes | Each use reads the tenant current at that moment. A pooled context is reset between leases. |
 | Other `DbContext` instances | No | A context whose options do not call `UseTenantry()` gets no isolation. |
+
+### References between tenant-owned rows
+
+`new Invoice { CustomerId = 42 }` is saved as the current tenant's invoice even when customer 42 is another tenant's:
+the database only checks that a customer 42 exists. The other tenant's data stays hidden, since `Include` and
+navigations apply the customer's query filter. But the error, or its absence, tells a caller which ids exist, and
+deleting the customer can cascade to the invoice.
+
+To have the database refuse it, put `TenantId` in both the foreign key and the key it references:
+
+```csharp
+public class Customer : TenantEntity<Guid>
+{
+    public int Id { get; set; }
+}
+
+public class Invoice : TenantEntity<Guid>
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+}
+
+public class InvoicingDbContext(DbContextOptions<InvoicingDbContext> options) : DbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<Invoice>().HasOne<Customer>().WithMany()
+            .HasForeignKey(invoice => new { invoice.TenantId, invoice.CustomerId })
+            .HasPrincipalKey(customer => new { customer.TenantId, customer.Id });
+}
+```
+
+This adds a unique constraint on `(TenantId, Id)` to the referenced table. EF Core never updates a property of a key, so
+a customer's `TenantId` can no longer change, which Tenantry refuses anyway. Without such a key, check an id that a
+caller sends by loading the row: `await db.Customers.AnyAsync(c => c.Id == id)` is `false` for another tenant's.
 
 ### Entity types that are not tenant-owned
 
@@ -423,7 +468,9 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     .ConfigureEfCoreIsolation(options => options.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject));
 ```
 
-- `Allow`, the default, checks nothing.
+- `Allow`, the default, reports only an unmarked type with a required foreign key to a tenant-owned one, such as an
+  `InvoiceLine` of a tenant-owned `Invoice`: every tenant reads its rows, so it most likely should be tenant-owned
+  (warning 2009).
 - `Warn` logs warning 2006 and uses the model ([Diagnostics](diagnostics.md#logs) says how often).
 - `Reject` makes the context's first query or save throw `TenantIsolationViolationException` of kind
   `ModelConfiguration`, naming each unmarked type.
@@ -431,7 +478,12 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
 Only a model with at least one tenant-owned type is checked, so a database-per-tenant context is not. Set the option
 for one context with `UseTenantry(o => …)`.
 
-The marker changes nothing in queries or saves, and marking a tenant-owned type fails the model check. A type follows
+A shared row that tenants' rows reference with a required foreign key is deleted together with every tenant's rows, as
+EF Core's default is to cascade. Tenantry logs warning 2010, naming those relationships: configure them with
+`OnDelete(DeleteBehavior.Restrict)`.
+
+The marker changes nothing in queries or saves, except that a join entity marked as shared gets no tenant filter.
+Marking a tenant-owned type fails the model check. A type follows
 the type it belongs to: a derived type its hierarchy's root, and an owned type its owner. The join entity of a
 many-to-many relationship follows the types it joins, unless it has properties or foreign keys beyond the two it joins
 by. Keyless types, types mapped to a view and shared-type entity types (`SharedTypeEntity`) need a marker like any
@@ -468,6 +520,10 @@ dotnet ef database update
 - The `TenantId` column comes from your entity (`ITenantEntity<TKey>` or `TenantEntity<TKey>`). Tenantry creates no
   indexes.
 - `dotnet ef` builds the model with no tenant current, which does not affect the schema.
+- `HasData` for a tenant-owned entity must set each row's `TenantId`, or building the model throws. Give a new tenant its
+  first rows with `SaveChanges` in its own scope instead.
+- A key on `TenantId` alone, as for one settings row per tenant, needs no configuration: Tenantry turns off the value
+  generation EF Core gives a key, so on SQL Server an `int` `TenantId` that is the key is not an identity column.
 - A design-time factory (`IDesignTimeDbContextFactory`) that builds options without the application's services can
   still call `UseTenantry()`; only querying and saving need them. A package that adds to the model through an
   `ITenantModelContributor` needs them too: build them in the factory and pass them with
@@ -511,8 +567,7 @@ no tenant can have the default id.
 
 An `ExecuteUpdate` that sets `TenantId`, or has a setter Tenantry cannot resolve, throws when the query is compiled.
 [`UseTenantry`](api/microsoft-entityframeworkcore-tenantrydbcontextoptionsbuilderextensions.md) says which setters the
-guard resolves, and what it misses. On a many-to-many join entity's set, which has no tenant filter, both affect every
-tenant's join rows ([Many-to-many relationships](efcore-advanced.md#many-to-many-relationships)).
+guard resolves, and what it misses.
 
 ### Reloading an entity
 
@@ -521,11 +576,14 @@ other filters are still ignored (an unnamed one is named `TenantryQueryFilters.A
 
 ### Why database per tenant has its own registration
 
-Tenantry sets each context's connection string when the context, or a pooled context's lease, is handed out. So the
-connection is the current tenant's before anything can use it, including code that calls `Database.GetDbConnection()`.
-EF Core has no hook for the start of a pooled lease: under `AddDbContextPool`, a pooled context would keep the previous
-tenant's connection string until EF Core first opened a connection. With only `GetConnectionStringAsync`, the previous
-one is cleared at hand-out, and the tenant's is read when the context first opens a connection.
+EF Core builds the options of a pool or a factory once, so under `AddDbContextPool` or `AddDbContextFactory` every tenant
+would get the first tenant's connection. `AddDbContextPerTenantDatabase` keeps options, and a pool, for each connection
+string, and hands out a context from the current tenant's. The connection is the tenant's before anything can use it,
+including code that calls `Database.GetDbConnection()`. With only `GetConnectionStringAsync`, a context from
+`CreateDbContextAsync` has its connection string at once, and an injected one reads it when it first opens a connection.
+
+Leasing from a kept pool takes about a microsecond. A tenant database that is not kept costs a few milliseconds the
+first time, so raise `MaxCachedDatabases` if more than 1,000 are in use at once.
 
 ### Extending: contributors
 

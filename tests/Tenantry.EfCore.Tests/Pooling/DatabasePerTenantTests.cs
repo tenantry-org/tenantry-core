@@ -128,7 +128,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
             seen.Add($"{tenant.TenantId}:{await db.Notes.CountAsync(cancellationToken: TestContext.Current.CancellationToken)}");
         }
 
-        instances.Should().HaveCount(pooled ? 1 : 3, pooled ? "the one pooled instance serves every lease" : "every scope has its own");
+        instances.Should().HaveCount(pooled ? 2 : 3, pooled ? "each tenant database has a pool of its own" : "every scope has its own");
         seen.Should().Equal("acme:1", "globex:1", "acme:2");
         RowsIn("acme").Should().Equal("acme:acme note", "acme:acme note");
         RowsIn("globex").Should().Equal("globex:globex note");
@@ -495,7 +495,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         ServiceCollection services = [];
 
         services.Invoking(collection => collection.AddTenantry<string>(tenant => tenant
-                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled)))
+                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled)))
             .Should().Throw<InvalidOperationException>().WithMessage("*PooledNotesContext*call UseConnectionStrings before it*");
     }
 
@@ -521,7 +521,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
 
         services.AddTenantry<string>(tenant => tenant
             .DecorateConnectionStrings((_, inner) => inner)
-            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled));
+            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled));
 
         if (!beforeAddTenantry)
         {
@@ -543,7 +543,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddTenantry<string>(tenant => tenant
             .DecorateConnectionStrings((_, inner) => inner)
-            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled));
+            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled));
         builder.Services.Add(ServiceDescriptor.Describe(
             typeof(ITenantConnectionStringProvider<string>),
             _ => Substitute.For<ITenantConnectionStringProvider<string>>(),
@@ -561,7 +561,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(Substitute.For<ITenantConnectionStringProvider<string>>());
         builder.Services.AddTenantry<string>(tenant => tenant
-            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled));
+            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled));
         using var host = builder.Build();
 
         await host.Awaiting(h => h.StartAsync(TestContext.Current.CancellationToken)).Should().NotThrowAsync();
@@ -574,7 +574,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         ServiceCollection services = [];
         services.AddSingleton(Substitute.For<ITenantConnectionStringProvider<string>>());
         services.AddTenantry<string>(tenant => tenant
-            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled));
+            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled));
         using var built = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         built.Invoking(sp => sp.GetRequiredService<IDbContextFactory<PooledNotesContext>>()).Should().NotThrow();
@@ -587,7 +587,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         services.AddScoped(_ => Substitute.For<ITenantConnectionStringProvider<string>>());
         services.AddTenantry<string>(tenant => tenant
             .UseConnectionStrings(_ => Substitute.For<ITenantConnectionStringProvider<string>>())
-            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled));
+            .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled));
         using var built = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         built.Invoking(sp => sp.GetRequiredService<IDbContextFactory<PooledNotesContext>>()).Should().NotThrow();
@@ -600,8 +600,8 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
 
         services.Invoking(collection => collection.AddTenantry<string>(tenant => tenant
                 .UseConnectionStrings(options => options.GetConnectionString = t => t.TenantId)
-                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled)
-                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), pooled)))
+                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled)
+                .AddDbContextPerTenantDatabase<PooledNotesContext>((_, options) => options.UseSqlite(), contexts => contexts.Pooled = pooled)))
             .Should().Throw<InvalidOperationException>().WithMessage("*already called*");
     }
 
@@ -635,6 +635,78 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
 
             db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()!.MaxPoolSize.Should().Be(pooled ? 7 : null);
         }
+    }
+
+    [Fact]
+    public async Task TheDatabasesUsedLongestAgo_AreLetGo_BeyondTheMostKept()
+    {
+        await using var services = Build(maxDatabases: 1);
+        var scopes = services.GetRequiredService<ITenantScopeFactory<string>>();
+        List<Guid> instances = [];
+
+        foreach (var tenant in new[] { Acme, Acme, Globex, Acme })
+        {
+            await using var scope = scopes.CreateScope(tenant);
+            var db = scope.ServiceProvider.GetRequiredService<PooledNotesContext>();
+            db.Notes.Add(new PooledNote { Text = "note" });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            instances.Add(db.ContextId.InstanceId);
+        }
+
+        (instances[0] == instances[1]).Should().Be(pooled);
+        instances[3].Should().NotBe(instances[0], "acme's pool made room for globex's");
+        RowsIn("acme").Should().HaveCount(3);
+        RowsIn("globex").Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task ManyTenantDatabases_ShareEfCoresInternalServices()
+    {
+        await using var services = Build();
+        var ambient = services.GetRequiredService<ITenantContextSetter<string>>();
+        var factory = services.GetRequiredService<IDbContextFactory<PooledNotesContext>>();
+        HashSet<object> internalServices = [];
+
+        for (var i = 0; i < 3; i++)
+        {
+            TenantDescriptor<string> tenant = new() { TenantId = $"t{i}", Name = $"t{i}" };
+            _databases[tenant.TenantId] = new SqliteConnection($"DataSource=many{i}-{Guid.NewGuid():N};Mode=Memory;Cache=Shared");
+
+            using (ambient.MakeCurrent(tenant))
+            {
+                await using var db = factory.CreateDbContext();
+                internalServices.Add(db.GetService<IModelSource>());
+            }
+        }
+
+        internalServices.Should().ContainSingle("the connection string is no part of what EF Core's services depend on");
+    }
+
+    [Fact]
+    public async Task OptionsFromConfigureDbContext_AreApplied()
+    {
+        StampObserver observer = new();
+        await using var services = Build(configure: s =>
+            s.ConfigureDbContext<PooledNotesContext>(options => options.AddInterceptors(observer)));
+
+        using (services.GetRequiredService<ITenantContextSetter<string>>().MakeCurrent(Acme))
+        {
+            await using var db = services.GetRequiredService<IDbContextFactory<PooledNotesContext>>().CreateDbContext();
+            db.Notes.Add(new PooledNote { Text = "observed" });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        observer.TenantIds.Should().Equal("acme");
+    }
+
+    [Fact]
+    public async Task AScopedConfigureDbContext_IsRefused_NamingIt()
+    {
+        await using var services = Build(configure: s =>
+            s.ConfigureDbContext<PooledNotesContext>(_ => { }, ServiceLifetime.Scoped));
+
+        services.Invoking(sp => sp.GetRequiredService<IDbContextFactory<PooledNotesContext>>().CreateDbContext())
+            .Should().Throw<InvalidOperationException>().WithMessage("*ConfigureDbContext<PooledNotesContext>*singleton*");
     }
 
     [Fact]
@@ -686,7 +758,8 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         bool useTenantryToo = false,
         Action<IServiceCollection>? configure = null,
         bool context = true,
-        IInterceptor? interceptor = null)
+        IInterceptor? interceptor = null,
+        int maxDatabases = 1000)
     {
         ServiceCollection services = [];
         services.AddLogging();
@@ -723,8 +796,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
                             options.UseTenantry();
                         }
                     },
-                    pooled,
-                    poolSize);
+                    contexts => (contexts.Pooled, contexts.PoolSize, contexts.MaxCachedDatabases) = (pooled, poolSize, maxDatabases));
             }
             else
             {

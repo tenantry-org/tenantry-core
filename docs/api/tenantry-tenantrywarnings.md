@@ -20,6 +20,16 @@ public const int OrdinaryOptionsReadAsTenant = 2008
 
 Returns: `int`
 
+### `SharedRowCascade`
+
+Event 2010, from Tenantry.EfCore: deleting a row of an entity type every tenant shares also deletes the tenants' rows that reference it, which is EF Core's default for a required relationship.
+
+```csharp
+public const int SharedRowCascade = 2010
+```
+
+Returns: `int`
+
 ### `StringTenantIdCollation`
 
 Event 2007, from Tenantry.EfCore: on SQL Server or MySQL, a model's `string` `TenantId` columns have no collation, so the database's default, which ignores case, compares tenant ids.

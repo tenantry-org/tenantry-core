@@ -61,8 +61,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tenant key type of your own must read back the text its ids are written as, or `IsolateCaches()`,
   `IsolateOutputCache()` and per-tenant options now throw `InvalidOperationException`: override its `ToString()`
   ([The tenant key](docs/core-concepts.md#the-tenant-key-tkey)).
+- Replace `pooled: true` and `poolSize: n` on `AddDbContextPerTenantDatabase` with
+  `contexts => { contexts.Pooled = true; contexts.PoolSize = n; }`. `PoolSize` is now for each tenant database.
+- Give each `HasData` row of a tenant-owned entity its `TenantId`, or building the model throws.
+- Code that reads or bulk-writes every tenant's many-to-many join rows through the join entity's own set needs
+  `IgnoreQueryFilters()`: the set is now limited to the current tenant's rows.
+- With SQL Server and an `int` or `long` `TenantId` that is the table's primary key, the next migration removes the
+  column's identity, which was never used. SQL Server cannot do that in place, so create the table again.
+- Mark or make tenant-owned the types warning 2009 names, and configure the relationships warning 2010 names with
+  `OnDelete(DeleteBehavior.Restrict)`, or turn 2010 off
+  ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 
 ### Security
+
+- The rows of a many-to-many join table have the tenant filter. A query of the join entity's own set returned every
+  tenant's pairs of ids, and `ExecuteUpdate` and `ExecuteDelete` on it changed them
+  ([Many-to-many relationships](docs/efcore-advanced.md#many-to-many-relationships)).
+- An `ExecuteUpdate` that sets `TenantId` through an indexer property (`e => e["TenantId"]`) is refused like any other.
 
 - `IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse a tenant key type that does not read back what
   it writes. Before, a key type without a `ToString()` of its own gave every tenant the same key, so tenants shared
@@ -82,6 +97,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.
+- Warning 2009, for an entity type that belongs to a tenant's row and is not tenant-owned; warning 2010, for a shared row
+  whose deletion deletes every tenant's rows that reference it; and event 2011, for an update or delete of an entity with
+  no `TenantId`, whose message now says that the application built it ([Diagnostics](docs/diagnostics.md#logs)).
+- `Microting.EntityFrameworkCore.MySql`, a maintained fork of Pomelo's provider, is tested on EF Core 10 and 11, so MySQL
+  is now supported on .NET 11 ([Compatibility](docs/compatibility.md#databases)).
+- The EF Core guide shows how to have the database refuse a reference to another tenant's row
+  ([References between tenant-owned rows](docs/efcore-integration.md#references-between-tenant-owned-rows)).
 - `TenantIds.FormatExact`, for a tenant id as text that decides whose data is used. It throws when the key type does not
   read the id back.
 - A gRPC call without a tenant it may use is refused with a gRPC status (`FailedPrecondition`, `NotFound` or
@@ -96,8 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ClaimsPrincipal.SetTenantClaim(tenantId)` records the tenant a user signed in to, and removes every tenant claim the
   identity provider sent ([Cookies](docs/authentication-per-tenant.md#cookies)).
 - net11.0 builds of every library package, so the packages now target net10.0 and net11.0. The net11.0 build of
-  `Tenantry.EfCore` takes EF Core 11.0.0 or a later 11.x, and is tested on SQLite, SQL Server and PostgreSQL. MySQL is
-  not tested on .NET 11: Pomelo's provider has no EF Core 11 release, and Oracle's only a preview. On net11.0,
+  `Tenantry.EfCore` takes EF Core 11.0.0 or a later 11.x, and is tested on SQLite, SQL Server, PostgreSQL and MySQL. On
+  net11.0,
   `Tenantry.Core`, `Tenantry.Caching` and `Tenantry.Options` take
   `Microsoft.Extensions.DependencyInjection.Abstractions`, `Caching.Abstractions`, `Logging.Abstractions` and `Options`
   from the shared framework and declare no package dependency on them, so a security fix to them reaches an
@@ -236,6 +259,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `AddDbContextPerTenantDatabase` works with what an EF Core provider builds from the connection string. Npgsql's
+  `MapEnum`, `UseNodaTime` and `ConfigureDataSource` threw on the first query.
+- An entity whose primary key is its `TenantId` can be inserted without setting it. EF Core generated a value, which
+  the save then refused as another tenant's.
+- Tenantry throws when it cannot recognise EF Core's query behind `GetDatabaseValues()` and `Reload()`, as in a future EF
+  Core release, instead of leaving another tenant's row readable.
 - `UseTenantry()` on a gRPC client with a `dns:///` or `static:///` address, for client-side load balancing, sends the
   tenant. Before, every call went without it, and nothing said so.
 - `UseTenantry()` on a client whose `BaseAddress` depends on the tenant, or changes while the application runs, sends the

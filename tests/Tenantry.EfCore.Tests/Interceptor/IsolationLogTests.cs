@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations;
 using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -125,6 +127,87 @@ public sealed class IsolationLogTests : IAsyncDisposable
         _logs.Entries.Should().NotContain(e => e.EventId.Id == 2007);
     }
 
+    [Fact]
+    public async Task AChildWithoutITenantEntity_IsLoggedAsEvent2009_ByDefault()
+    {
+        await UseModelAsync<ShopContext>();
+
+        var entry = _logs.Entries.Where(e => e.EventId.Id == 2009).Should().ContainSingle().Subject;
+        entry.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+        entry.EventId.Name.Should().Be("DependentsNotIsolated");
+        entry.Message.Should().Contain("ShopContext").And.Contain("ProductNote")
+            .And.NotContain("Category,").And.NotContain("Rating", "it is marked as shared").And.NotContain("Audit", "its key is optional");
+    }
+
+    [Fact]
+    public async Task ACascadeFromASharedRow_IsLoggedAsEvent2010_NamingEachRelationship()
+    {
+        await UseModelAsync<ShopContext>();
+
+        var entry = _logs.Entries.Where(e => e.EventId.Id == 2010).Should().ContainSingle().Subject;
+        entry.Should().BeEquivalentTo(new { Category = "Tenantry.EfCore", Level = LogLevel.Warning });
+        entry.EventId.Name.Should().Be("SharedRowCascade");
+        entry.Message.Should().Contain("Product (with Category)").And.Contain("ProductLabel").And.Contain("(with Label)")
+            .And.NotContain("Supplier", "it is configured with Restrict").And.NotContain("Company", "its key is TenantId");
+    }
+
+    [Fact]
+    public async Task ACascadeTheApplicationMeans_IsNotLogged()
+    {
+        await UseModelAsync<QuietShopContext>(services => services.AddTenantry<string>(tenant =>
+            tenant.IgnoreWarnings(TenantryWarnings.SharedRowCascade)));
+
+        _logs.Entries.Should().NotContain(e => e.EventId.Id == 2010);
+        _logs.Entries.Should().Contain(e => e.EventId.Id == 2009);
+    }
+
+    [Theory]
+    [InlineData(EntityState.Modified)]
+    [InlineData(EntityState.Deleted)]
+    public async Task AChangeToAnEntityTheApplicationBuilt_SaysToLoadIt_AndIsLoggedAsEvent2011(EntityState state)
+    {
+        _tenant.As("acme");
+        await using var db = await CreateAsync();
+        db.Entry(new Order { Id = 7, Description = "From a request" }).State = state;
+
+        var refused = (await db.Invoking(d => d.SaveChangesAsync()).Should().ThrowAsync<TenantIsolationViolationException>()).Which;
+
+        refused.Kind.Should().Be(TenantIsolationViolationKind.EntityWrite);
+        refused.OffendingTenantId.Should().BeNull();
+        refused.ExpectedTenantId.Should().Be("acme");
+        refused.Message.Should().Contain("has no TenantId").And.Contain("Load it with a query").And.NotContain("belongs to");
+        _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2011).Which.EventId.Name.Should().Be("ChangeWithoutTenantId");
+        _logs.Entries.Should().NotContain(e => e.EventId.Id == 2001, "an alert on violations must not fire for it");
+    }
+
+    // Two contexts of one model, so a warning logged for each would show. Each test has a context type of its own, as
+    // EF Core keeps a model for the context type.
+    private async Task UseModelAsync<TContext>(Action<IServiceCollection>? configure = null)
+        where TContext : DbContext
+    {
+        _tenant.As("acme");
+        var services = DbContextFactory.Services(_tenant, configure: collection =>
+        {
+            configure?.Invoke(collection);
+            collection.AddLogging(logging => logging.AddProvider(_logs));
+        });
+        // Not cached across tests, so each builds the model and logs for it.
+        var options = new DbContextOptionsBuilder<TContext>()
+            .UseSqlite(_connection)
+            .UseApplicationServiceProvider(services)
+            .EnableServiceProviderCaching(false)
+            .UseMemoryCache(new MemoryCache(new MemoryCacheOptions()))
+            .UseTenantry()
+            .Options;
+
+        for (var i = 0; i < 2; i++)
+        {
+            await using var db = (TContext)Activator.CreateInstance(typeof(TContext), options)!;
+            await db.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
+            (await db.Set<Product>().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        }
+    }
+
     public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
 
     private async Task<TestDbContext> CreateAsync(EfCoreIsolationOptions? isolation = null)
@@ -160,6 +243,81 @@ public sealed class IsolationLogTests : IAsyncDisposable
     {
         public DbSet<Order> Orders => Set<Order>();
     }
+
+    public class Product : ITenantEntity<string>
+    {
+        public int Id { get; set; }
+
+        [MaxLength(64)]
+        public string TenantId { get; set; } = string.Empty;
+
+        public required Category Category { get; set; }
+
+        public required Supplier Supplier { get; set; }
+
+        public List<Label> Labels { get; } = [];
+    }
+
+    public sealed class Category
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class Supplier
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class Label
+    {
+        public int Id { get; set; }
+    }
+
+    public sealed class Company
+    {
+        [MaxLength(64)]
+        public string Id { get; set; } = string.Empty;
+    }
+
+    public sealed class ProductNote
+    {
+        public int Id { get; set; }
+
+        public int ProductId { get; set; }
+    }
+
+    public sealed class Rating
+    {
+        public int Id { get; set; }
+
+        public int ProductId { get; set; }
+    }
+
+    public sealed class Audit
+    {
+        public int Id { get; set; }
+
+        public int? ProductId { get; set; }
+    }
+
+    private class ShopContext(DbContextOptions options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Product>(product =>
+            {
+                product.HasOne(p => p.Category).WithMany();
+                product.HasOne(p => p.Supplier).WithMany().OnDelete(DeleteBehavior.Restrict);
+                product.HasMany(p => p.Labels).WithMany().UsingEntity("ProductLabel");
+                product.HasOne<Company>().WithMany().HasForeignKey(p => p.TenantId);
+            });
+            modelBuilder.Entity<ProductNote>().HasOne<Product>().WithMany().HasForeignKey(note => note.ProductId);
+            modelBuilder.Entity<Rating>().IsSharedAcrossTenants().HasOne<Product>().WithMany().HasForeignKey(rating => rating.ProductId);
+            modelBuilder.Entity<Audit>().HasOne<Product>().WithMany().HasForeignKey(audit => audit.ProductId);
+        }
+    }
+
+    private sealed class QuietShopContext(DbContextOptions options) : ShopContext(options);
 
     private sealed class Recorder : ILoggerProvider
     {

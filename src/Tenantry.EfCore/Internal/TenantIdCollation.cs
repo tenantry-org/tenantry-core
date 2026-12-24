@@ -17,13 +17,19 @@ namespace Tenantry.EfCore.Internal;
 /// </remarks>
 internal static class TenantIdCollation
 {
-    // DatabaseFacade.ProviderName of SQL Server's provider, Pomelo's for MySQL, and Oracle's.
+    // DatabaseFacade.ProviderName of SQL Server's provider, Pomelo's for MySQL, its fork by Microting, and Oracle's.
     private const string OracleMySql = "MySql.EntityFrameworkCore";
 
     private static readonly string[] CaseInsensitiveByDefault =
-        ["Microsoft.EntityFrameworkCore.SqlServer", "Pomelo.EntityFrameworkCore.MySql", OracleMySql];
 
-    // EF Core's UseCollation on a model, column or (Pomelo's) table. Oracle's provider does not apply it: only its own
+    [
+        "Microsoft.EntityFrameworkCore.SqlServer",
+        "Pomelo.EntityFrameworkCore.MySql",
+        "Microting.EntityFrameworkCore.MySql",
+        OracleMySql,
+    ];
+
+    // EF Core's UseCollation on a model, column or (Pomelo's and Microting's) table. Oracle's provider does not apply it: only its own
     // ForMySQLHasCollation, on a column or table.
     private static readonly string[] RelationalCollation = [RelationalAnnotationNames.Collation];
     private static readonly string[] OracleCollation = ["MySQL:Collation"];

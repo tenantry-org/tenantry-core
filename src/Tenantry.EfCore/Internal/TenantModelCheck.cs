@@ -45,7 +45,7 @@ internal static class TenantModelCheck
         if (!Passed.TryGetValue(model, out var passed))
         {
             var isolation = TenantIsolation.ForModel(model);
-            string? unmarked = null;
+            string? unmarked = null, dependents = null, cascades = null;
 
             if (isolation is not null)
             {
@@ -61,12 +61,13 @@ internal static class TenantModelCheck
                 }
 
                 var types = TenantModel.FindUnisolatedEntityTypes(model);
-                unmarked = types.Count == 0
-                    ? null
-                    : string.Join(", ", types.Select(type => type.DisplayName()).Order(StringComparer.Ordinal));
+                unmarked = Names(types.Select(type => type.DisplayName()));
+                dependents = Names(types.Where(TenantEntityTypes.BelongsToTenantRow).Select(type => type.DisplayName()));
+                cascades = Names(TenantEntityTypes.CascadesFromSharedRows(model)
+                    .Select(foreignKey => $"{foreignKey.DeclaringEntityType.DisplayName()} (with {foreignKey.PrincipalEntityType.DisplayName()})"));
             }
 
-            passed = new Checked(isolation, unmarked);
+            passed = new Checked(isolation, unmarked, dependents, cascades);
             Passed.AddOrUpdate(model, passed);
         }
 
@@ -76,7 +77,30 @@ internal static class TenantModelCheck
             ApplyUnmarkedBehavior(context, passed, names);
         }
 
+        // Read first, as this runs for every query EF Core compiles and every save.
+        if (passed.Cascades is { } cascading && Volatile.Read(ref passed.WarnedOfCascades) == 0)
+        {
+            WarnOfCascades(context, passed, cascading);
+        }
+
         return passed.Isolation;
+    }
+
+    private static string? Names(IEnumerable<string> names)
+    {
+        var joined = string.Join(", ", names.Distinct().Order(StringComparer.Ordinal));
+        return joined.Length == 0 ? null : joined;
+    }
+
+    private static void WarnOfCascades(DbContext context, Checked passed, string cascades)
+    {
+        if (ApplicationServices.Find(context) is { } services &&
+            TenantIsolationLog.Find(services) is { } logger &&
+            !TenantryWarnings.IsIgnored(services, TenantryWarnings.SharedRowCascade) &&
+            Interlocked.Exchange(ref passed.WarnedOfCascades, 1) == 0)
+        {
+            TenantIsolationLog.SharedRowCascade(logger, context.GetType().Name, cascades);
+        }
     }
 
     /// <summary>
@@ -115,6 +139,14 @@ internal static class TenantModelCheck
 
         if (behavior == UnmarkedEntityTypeBehavior.Allow)
         {
+            if (passed.Dependents is { } dependents &&
+                Volatile.Read(ref passed.Warned) == 0 &&
+                TenantIsolationLog.Find(services) is { } log &&
+                Interlocked.Exchange(ref passed.Warned, 1) == 0)
+            {
+                TenantIsolationLog.DependentsNotIsolated(log, context.GetType().Name, dependents);
+            }
+
             return;
         }
 
@@ -242,14 +274,22 @@ internal static class TenantModelCheck
         return expression;
     }
 
-    private sealed class Checked(TenantIsolation? isolation, string? unmarked)
+    private sealed class Checked(TenantIsolation? isolation, string? unmarked, string? dependents, string? cascades)
     {
         public TenantIsolation? Isolation { get; } = isolation;
 
         /// <summary>The entity types that are neither tenant-owned nor shared, or <see langword="null"/> when there are none.</summary>
         public string? Unmarked { get; } = unmarked;
 
+        /// <summary>Those of <see cref="Unmarked"/> that belong to a tenant's row, or <see langword="null"/>.</summary>
+        public string? Dependents { get; } = dependents;
+
+        /// <summary>The relationships that delete tenants' rows with a shared one, or <see langword="null"/>.</summary>
+        public string? Cascades { get; } = cascades;
+
         public int Warned;
+
+        public int WarnedOfCascades;
     }
 }
 
@@ -384,17 +424,38 @@ internal static class TenantEntityTypes
     /// many-to-many relationship and not tenant-owned itself, name a tenant-owned end. The write guard confirms each end
     /// they name (<c>TenantWriteGuard</c>); empty for any other entity type.
     /// </summary>
-    public static IEnumerable<IReadOnlyForeignKey> TenantOwnedJoinEnds(IReadOnlyEntityType entityType, Type keyType)
-    {
-        if (KeyTypes(entityType.ClrType).Contains(keyType))
-        {
-            return [];
-        }
+    public static IEnumerable<IReadOnlyForeignKey> TenantOwnedJoinEnds(IReadOnlyEntityType entityType, Type keyType) =>
+        TenantOwnedJoinEnds(entityType).Where(end => KeyTypes(end.PrincipalEntityType.ClrType).Contains(keyType));
 
-        return entityType.GetForeignKeys().Where(foreignKey =>
-            foreignKey.GetReferencingSkipNavigations().Any() &&
-            KeyTypes(foreignKey.PrincipalEntityType.ClrType).Contains(keyType));
-    }
+    /// <inheritdoc cref="TenantOwnedJoinEnds(IReadOnlyEntityType, Type)"/>
+    public static IEnumerable<IReadOnlyForeignKey> TenantOwnedJoinEnds(IReadOnlyEntityType entityType) =>
+        IsTenantEntity(entityType.ClrType)
+            ? []
+            : entityType.GetForeignKeys().Where(foreignKey =>
+                foreignKey.GetReferencingSkipNavigations().Any() &&
+                IsTenantEntity(foreignKey.PrincipalEntityType.ClrType));
+
+    /// <summary>
+    /// Whether each row of <paramref name="entityType"/>, which is not tenant-owned, names a tenant-owned row: a required
+    /// foreign key makes it part of that tenant's data.
+    /// </summary>
+    public static bool BelongsToTenantRow(IReadOnlyEntityType entityType) =>
+        entityType.GetForeignKeys().Any(foreignKey =>
+            foreignKey.IsRequired && IsTenantEntity(foreignKey.PrincipalEntityType.ClrType));
+
+    /// <summary>
+    /// The relationships by which the database deletes tenants' rows when a shared row they reference is deleted. A
+    /// foreign key that includes <c>TenantId</c>, as to a table of tenants, reaches only one tenant's rows.
+    /// </summary>
+    public static IEnumerable<IReadOnlyForeignKey> CascadesFromSharedRows(IReadOnlyModel model) =>
+        model.GetEntityTypes()
+            .Where(entityType => TenantModel.IsTenantOwned(entityType) || TenantOwnedJoinEnds(entityType).Any())
+            .SelectMany(entityType => entityType.GetDeclaredForeignKeys())
+            .Where(foreignKey =>
+                !foreignKey.IsOwnership &&
+                foreignKey.DeleteBehavior == DeleteBehavior.Cascade &&
+                !TenantModel.IsTenantOwned(foreignKey.PrincipalEntityType) &&
+                foreignKey.Properties.All(property => property.Name != TenantOwnership.TenantIdProperty));
 
     /// <summary>
     /// Throws when the write guard cannot confirm the tenant of a join row through the tenant-owned end it names: the

@@ -1,24 +1,22 @@
 using AwesomeAssertions;
 using DotNet.Testcontainers.Containers;
 using Microsoft.EntityFrameworkCore;
-using MySql.Data.MySqlClient;
-using MySql.EntityFrameworkCore.Extensions;
+using MySqlConnector;
 using Testcontainers.MySql;
 
 [assembly: AssemblyFixture(typeof(Tenantry.IntegrationTests.Providers.MySqlFixture))]
 
 namespace Tenantry.IntegrationTests.Providers;
 
-// The MySQL fixture and test classes, kept in one file so a target framework without a MySQL provider
-// for its EF Core version (net11.0) can leave them out.
-
-/// <summary>MySQL through Oracle's provider on EF Core 10, which Pomelo's does not support.</summary>
+/// <summary>MySQL through Microting's provider, a fork of Pomelo's with releases for EF Core 10 and 11.</summary>
 public sealed class MySqlFixture : DatabaseFixture
 {
+    internal static readonly ServerVersion Version = new MySqlServerVersion(new Version(8, 4, 0));
+
     protected override IDatabaseContainer Container => DatabaseContainers.MySql;
 
     public override DbContextOptionsBuilder UseProvider(DbContextOptionsBuilder options) =>
-        options.UseMySQL(ConnectionString);
+        options.UseMySql(ConnectionString, Version);
 
     public override string WithDatabase(string database) =>
         new MySqlConnectionStringBuilder(ConnectionString) { Database = database }.ConnectionString;
@@ -48,18 +46,11 @@ public sealed class MySqlTenantIdCollationTests
     public void ACollationOnTheColumn_SilencesIt() =>
         TenantIdCollationTests.Warnings<ColumnCollationContext, string>(UseMySql).Should().BeEmpty();
 
-    // Oracle's provider applies only its own ForMySQLHasCollation: EF Core's UseCollation leaves the server's default.
     [Fact]
-    public void UnderOraclesProvider_UseCollationOnTheColumnOrTheModel_IsLoggedAsEvent2007()
-    {
-        TenantIdCollationTests.Warnings<RelationalColumnCollationContext, string>(UseMySql).Should().ContainSingle();
-        TenantIdCollationTests.Warnings<RelationalModelCollationContext, string>(UseMySql).Should().ContainSingle();
-    }
+    public void ACollationOnTheModel_SilencesIt() =>
+        TenantIdCollationTests.Warnings<ModelCollationContext, string>(UseMySql).Should().BeEmpty();
 
-    private sealed class RelationalColumnCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
-        modelBuilder.Entity<TenantIdCollationTests.Order>().Property(order => order.TenantId).UseCollation("utf8mb4_bin"));
-
-    private sealed class RelationalModelCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
+    private sealed class ModelCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
     {
         RelationalModelBuilderExtensions.UseCollation(modelBuilder, "utf8mb4_bin");
         modelBuilder.Entity<TenantIdCollationTests.Order>();
@@ -67,17 +58,16 @@ public sealed class MySqlTenantIdCollationTests
 
     private static DbContextOptionsBuilder<TContext> UseMySql<TContext>(DbContextOptionsBuilder<TContext> options)
         where TContext : DbContext =>
-        options.UseMySQL("Server=unused");
+        options.UseMySql("Server=unused", MySqlFixture.Version);
 
     private sealed class UncollatedContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
         modelBuilder.Entity<TenantIdCollationTests.Order>());
 
-    // Oracle's provider's own ForMySQLHasCollation.
     private sealed class TableCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
-        modelBuilder.Entity<TenantIdCollationTests.Order>().ForMySQLHasCollation("utf8mb4_bin"));
+        modelBuilder.Entity<TenantIdCollationTests.Order>().UseCollation("utf8mb4_bin"));
 
     private sealed class ColumnCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
-        modelBuilder.Entity<TenantIdCollationTests.Order>().Property(order => order.TenantId).ForMySQLHasCollation("utf8mb4_bin"));
+        modelBuilder.Entity<TenantIdCollationTests.Order>().Property(order => order.TenantId).UseCollation("utf8mb4_bin"));
 }
 
 internal static partial class DatabaseContainers

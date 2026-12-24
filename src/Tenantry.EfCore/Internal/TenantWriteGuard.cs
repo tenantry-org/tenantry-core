@@ -408,6 +408,11 @@ internal sealed class TenantWriteGuard<TKey>
     {
         var originalTenantId = TenantOwnership.OriginalTenantId<TKey>(entry);
 
+        if (originalTenantId is null || TenantIds.IsReserved(originalTenantId))
+        {
+            NotLoaded(entry);
+        }
+
         if (!TenantOwnership.IsOwnedBy(originalTenantId, _tenantId))
         {
             Violation(entry, Display(originalTenantId));
@@ -736,6 +741,27 @@ internal sealed class TenantWriteGuard<TKey>
     // CLR type is a dictionary.
     private static string Name(EntityEntry entry) =>
         entry.Metadata.HasSharedClrType ? entry.Metadata.ShortName() : entry.Metadata.ClrType.Name;
+
+    // An entity the application built, from a request for example, and passed to Update, Remove or Attach: a loaded one
+    // has the TenantId it is stored with. It names no other tenant, so it is logged apart from a violation.
+    [DoesNotReturn]
+    private void NotLoaded(EntityEntry entry)
+    {
+        var typeName = Name(entry);
+        var expected = TenantIds.Format(_tenantId);
+        var state = entry.State.ToString().ToLowerInvariant();
+
+        TenantIsolationLog.ChangeWithoutTenantId(_logger, state, typeName, expected);
+
+        throw new TenantIsolationViolationException(
+            TenantIsolationViolationKind.EntityWrite,
+            typeName,
+            $"The {state} '{typeName}' has no TenantId, so it was not loaded for the current tenant '{expected}' but " +
+            "built by the application, as from a request. SaveChanges was aborted before anything was written. Load it " +
+            "with a query and change that instance, or set its TenantId to the current tenant's id before you attach it.",
+            offendingTenantId: null,
+            expected);
+    }
 
     [DoesNotReturn]
     private void Violation(EntityEntry entry, string? offendingTenantId, string? message = null)
