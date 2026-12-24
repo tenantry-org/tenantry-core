@@ -266,6 +266,45 @@ records the circuit's tenant in the state Blazor keeps. When the resuming reques
 the state records no tenant, as for a circuit paused before the check was added, the new circuit ends before it
 renders anything.
 
+## GraphQL
+
+A GraphQL endpoint resolves its tenant like any other. Subscriptions need the tenant in their topic names:
+[GraphQL with Hot Chocolate](graphql.md).
+
+## OpenAPI
+
+Tenantry does not describe the tenant in your OpenAPI document. When it comes from a header, this transformer for
+`Microsoft.AspNetCore.OpenApi` adds the header and Tenantry's responses to the endpoints that require a tenant:
+
+```csharp
+using Microsoft.OpenApi;
+using Tenantry.AspNetCore;
+
+builder.Services.AddOpenApi(options => options.AddOperationTransformer((operation, context, _) =>
+{
+    if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<RequireTenantAttribute>().Any())
+        return Task.CompletedTask;
+
+    operation.Parameters ??= [];
+    operation.Parameters.Add(new OpenApiParameter
+    {
+        Name = "X-Tenant-Id",
+        In = ParameterLocation.Header,
+        Required = true,
+        Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+    });
+
+    operation.Responses ??= [];
+    operation.Responses.TryAdd("400", new OpenApiResponse { Description = "The request names no tenant." });
+    operation.Responses.TryAdd("403", new OpenApiResponse { Description = "The user may not use this tenant." });
+    operation.Responses.TryAdd("404", new OpenApiResponse { Description = "The tenant does not exist." });
+    return Task.CompletedTask;
+}));
+```
+
+With `RequireTenantByDefault()`, endpoints carry no attribute: add the header to every operation whose metadata has no
+`AllowMissingTenantAttribute` instead.
+
 ## Details
 
 ### When the order is wrong

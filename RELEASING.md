@@ -24,7 +24,8 @@ Only the maintainer can push `v*` tags.
    exists yet. It creates `release/0.8` from `master`'s head, with one commit of its own, the one to tag:
    `## [Unreleased]` becomes `## [0.8.0] - YYYY-MM-DD` (today, UTC) below a new, empty `## [Unreleased]`, and each
    analyzer rule moves from `analyzers/*/AnalyzerReleases.Unshipped.md` to that folder's `AnalyzerReleases.Shipped.md`,
-   under `## Release 0.8.0`. On `master`, it cherry-picks that commit, then raises `MinVerMinimumMajorMinor` to `0.9`
+   under `## Release 0.8.0`. It also deletes the note in `README.md` and `docs/README.md` that says this version is not
+   released yet; `master` gets the note back for the next one. On `master`, it cherry-picks that commit, then raises `MinVerMinimumMajorMinor` to `0.9`
    in a second commit, so `master`'s prereleases are versioned above the branch's releases. It always raises the minor:
    when the next release is a major, edit `MinVerMinimumMajorMinor` in that second commit by hand before pushing. It
    pushes and tags nothing, and prints the commands for the steps below and how to undo it.
@@ -44,9 +45,10 @@ Only the maintainer can push `v*` tags.
    git push origin master
    ```
 
-5. Optionally rehearse: Actions → Release → Run workflow on `release/X.Y` (or `master`), with the tag as the version.
+5. Rehearse, always for 0.8.0, and whenever `release.yml`, `build-test.yml` or a script they call has changed since the
+   last tag (`git diff --stat v0.7.0 -- .github/workflows scripts`): Actions → Release → Run workflow on `release/X.Y` (or `master`), with the tag as the version.
    It runs the release's checks, builds the same packages, and shows what a release would publish and its notes,
-   without publishing anything.
+   without publishing anything. It does not test the push to NuGet.org.
 6. Before the first release that includes Tenantry.Templates (0.8's first tag, a candidate or `v0.8.0`), do the two
    checks in [The templates package](#the-templates-package). Tag the branch's head, signed, and push the tag. The
    script prints the command with git's configured signing key (`git config user.signingkey`) when it is an SSH key;
@@ -137,6 +139,14 @@ Skip step 4's run of Tenantry Pro's Dependency lanes workflow for a 0.7 patch: P
 customers and gets no patches, and its `release/0.7` workflow builds against Core's `master`, not `release/0.7`. Pro's
 run applies from 0.8 on.
 
+## After a stable release
+
+- Refresh `tenantry-org/tenantry-core` on [Context7](https://context7.com), which gives AI assistants its documentation.
+  Then query it for a name in `eng/common/removed-names.txt`, to check that the old snapshot is gone.
+
+When Finbuckle.MultiTenant releases a new major, check [Migrating from Finbuckle](docs/migrating-from-finbuckle.md), the
+`tenantry-migrate-from-finbuckle` skill and <https://tenantry.dev/compare> against it.
+
 ## The release
 
 1. The workflow checks that the tag is a release tag on its branch's history, that CI passed on the push to
@@ -206,6 +216,7 @@ tag=v0.7.1
 run=<the release run's id>
 rm -rf artifacts/release
 gh run download "$run" --repo tenantry-org/tenantry-core --name nuget-packages --dir artifacts/release
+gh run download "$run" --repo tenantry-org/tenantry-core --name nuget-sboms --dir artifacts/release/sbom
 (cd artifacts/release && sha256sum -- *.nupkg *.snupkg > SHA256SUMS)
 bash scripts/release-notes.sh "$tag" <(git show "$tag:CHANGELOG.md") > artifacts/release/notes.md
 newest="$(git tag --list 'v[0-9]*' | bash scripts/newest-release.sh)"
@@ -224,9 +235,9 @@ immutable release's files cannot be added to or replaced once it is published.
 ## Prereleases from master
 
 A push to `master` that changes the packages, or a file Tenantry.Pro copies, publishes the packages to NuGet.org as a
-prerelease, without approval, once that run's Build & Test jobs (`build-test.yml`) and Windows build have passed. The
-`prerelease` job in `.github/workflows/ci.yml` pushes the packages, with their symbol packages, that the Build & Test
-job built and checked.
+prerelease, without approval, once that run's build and test jobs (`build-test.yml`) and Windows build have passed. The
+`prerelease` job in `.github/workflows/ci.yml` pushes the packages, with their symbol packages, that the Pack job
+built and the Build & Test job checked.
 
 Any other push, such as one to the docs, tests, samples or workflows, publishes nothing, and the job says so in a
 notice. `scripts/prerelease-changes.sh` decides, by the files changed since the commit of the newest prerelease every

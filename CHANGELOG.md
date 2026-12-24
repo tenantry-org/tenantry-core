@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrading from 0.7
 
 - Move to .NET 10 or later: 0.8 has no net8.0 or net9.0 builds ([Compatibility](docs/compatibility.md)). Microsoft
-  stopped patching .NET 8 and 9, EF Core 8 and 9 included, on 10 November 2026. With EF Core 10, the tenant filter is
+  stopped patching .NET 8 and 9, EF Core 8 and 9 included, on 10 November 2026. 0.7 said it would support them until
+  10 November 2027: that is withdrawn. With EF Core 10, the tenant filter is
   a named filter of its own instead of merged into the entity's: an unnamed filter of yours is named
   `TenantryQueryFilters.Application`, and `IgnoreQueryFilters(["SoftDelete"])` keeps the tenant filter
   ([EF Core integration](docs/efcore-integration.md)).
@@ -145,10 +146,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names with `RunInScopeAsync`, in a `TenantId` log scope. The projects reference the Tenantry packages of the
   templates' version; `--TenantryVersion` picks another. They target `net10.0`, so building one needs the .NET 10 SDK
   or later, and running it the .NET 10 runtime, though an older SDK can install the templates and create a project.
+  Each creates its database with an EF Core migration and refuses an entity type that is neither tenant-owned nor marked
+  as shared, and `--tests` adds an xUnit project that checks that one tenant cannot read or change another's rows.
+- New guides: [Choosing how to isolate tenants](docs/choosing-isolation.md),
+  [Production checklist](docs/production-checklist.md), [GraphQL with Hot Chocolate](docs/graphql.md), and, in
+  [Tenant stores](docs/tenant-stores.md#managing-tenants), endpoints that create, change and suspend tenants. The
+  Finbuckle guide covers [version 11](docs/migrating-from-finbuckle.md#coming-from-version-11).
 - TNY1004, a warning in `Tenantry.EfCore`: a context with tenant-owned entities registered with EF Core's
   `AddDbContext` and its relatives, a provider's `AddSqlServer<TContext>` or `AddNpgsql<TContext>`, or .NET Aspire's
-  `AddNpgsqlDbContext<TContext>` and the like, whose options do not call `UseTenantry()`, so none of its tenant-owned entities is isolated. It reports nothing where code it cannot see could call
-  `UseTenantry()`. See [TNY1004](docs/analyzers.md#tny1004).
+  `AddNpgsqlDbContext<TContext>` and the like, whose options do not call `UseTenantry()`, so none of its tenant-owned
+  entities is isolated. It reports nothing where code it cannot see could call `UseTenantry()`. See [TNY1004](docs/analyzers.md#tny1004).
 - `tenant.IgnoreWarnings(…)`, which stops the warnings that report configuration that may be deliberate, named in
   `TenantryWarnings`: 2007 and 2008, and the ids an integration registers with `TenantryWarnings.Register`. It throws
   for any other id. Tenantry's packages read `TenantryWarnings.IsIgnored` before they log one. See

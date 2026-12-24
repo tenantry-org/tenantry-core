@@ -185,8 +185,9 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         await using var services = Build();
         await using var scope = services.CreateAsyncScope();
 
+        // A store that takes the per-tenant context gets this error on the first request, so it says what to do.
         scope.ServiceProvider.Invoking(sp => sp.GetRequiredService<PooledNotesContext>())
-            .Should().Throw<TenantNotResolvedException>();
+            .Should().Throw<TenantNotResolvedException>().WithMessage("*If your tenant store takes this context, give it one of its own*");
     }
 
     [Fact]

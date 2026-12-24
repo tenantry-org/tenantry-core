@@ -298,6 +298,8 @@ host Tenantry does not cover, builds on these:
 
 ### Disposing scopes out of order
 
+Dispose scopes in the reverse order you open them, as `using` does, and you can skip this section.
+
 Disposing a scope closes it, and changes the current tenant only in the flow that disposes it. That flow moves to the
 nearest scope still open, or to no tenant, once its innermost scope is closed: when it disposes that scope, or an outer
 one after another flow closed the inner one. Disposing an outer scope while an inner one is open only closes it, and

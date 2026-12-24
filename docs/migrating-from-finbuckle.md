@@ -1,8 +1,9 @@
 # Migrating from Finbuckle.MultiTenant
 
-This guide moves an ASP.NET Core application with EF Core from Finbuckle.MultiTenant 10.1.4 to Tenantry. Work
-through the numbered steps in order; the sections after them list the behaviour that changes and what Tenantry does
-not have.
+This guide moves an ASP.NET Core application with EF Core from Finbuckle.MultiTenant to Tenantry. The code shown is
+from version 10.1.4. The steps are the same from versions 8 and 9, and version 11 renamed much of its API: read
+[Coming from version 11](#coming-from-version-11) first. Work through the numbered steps in order; the sections after
+them list the behaviour that changes and what Tenantry does not have.
 
 The `tenantry-migrate-from-finbuckle` skill in the [Tenantry agent
 skills](https://github.com/tenantry-org/tenantry-agent-skills) takes a coding agent through these steps
@@ -30,6 +31,28 @@ skills](https://github.com/tenantry-org/tenantry-agent-skills) takes a coding ag
 | `ShortCircuitWhenTenantNotResolved()` | `RequireTenantByDefault()` |
 | `ExcludeFromMultiTenantResolution()` | `AllowMissingTenant()` |
 | `MultiTenantOptions.Events` | `ConfigureResolution(o => o.OnResolved = …)`, and `OnRejected` |
+
+## Coming from version 11
+
+Finbuckle.MultiTenant 11 targets .NET 11 only. The steps below still apply, with these names in place of the ones they
+show:
+
+| Finbuckle.MultiTenant 11 | Tenantry |
+|--------------------------|----------|
+| `ITenantInfo<TId>`, `AddMultiTenant<TTenantInfo, TId>()`, `UseMultiTenant<TId>()` | `ITenantDescriptor<TKey>`, `AddTenantry<TKey>(…)`, `UseTenantry()` |
+| `ITenantContext<TTenantInfo, TId>`, `HttpContext.GetTenantContext<TTenantInfo, TId>()` | `ITenantContext<TKey>` |
+| `BeginTenantScope`, `RunInTenantScopeAsync(tenant, …)` | `ITenantScopeFactory<TKey>`: `CreateScope(tenant)`, `RunInScopeAsync(tenantId, …)` |
+| `AddMultiTenantDbContext<TContext, TId>()`, `AddPooledMultiTenantDbContext` | `AddDbContext` or `AddDbContextPool`, with `options.UseTenantry()` |
+| Finbuckle's base context class, `IMultiTenantDbContext<TId>`, `IsMultiTenant<TId>()` | A plain `DbContext`, and `ITenantEntity<TKey>` on the entity |
+| `TenantManager<TTenantInfo, TId>` | Your own table and endpoints, with `ITenantInvalidator<TKey>` ([Managing tenants](tenant-stores.md#managing-tenants)) |
+
+- Both libraries have an `ITenantContext`. Remove every `using Finbuckle…` before you change the code, or a file can
+  compile against the wrong one.
+- Ids need not be strings in version 11. Use the type you have as `TKey`, and `TenantId` columns keep their type. Step 2
+  is then only for `string` ids.
+- Finbuckle treats `default(TId)`, such as `0` or an empty `Guid`, as no tenant. Check that no row or tenant uses it.
+- `TenantInfo` can be set once in a Finbuckle scope. `MakeCurrent` can be called again inside another, and the outer
+  tenant returns when the inner scope is disposed.
 
 ## 1. Swap the packages
 
@@ -327,7 +350,7 @@ must sign in again.
 | | Finbuckle | Tenantry |
 |-|-----------|----------|
 | Forged keys | With `EnforceMultiTenantOnTracking`, an entity attached in tenant B's context with tenant A's key gets B's `TenantId` and passes, so saving it overwrites A's row and moves it to B. Without it, the save is refused for a `TenantId` that is not set under `TenantNotSetMode.Throw`, and moves the row under `Overwrite`. | The stored `TenantId` is in every `UPDATE` and `DELETE`, so the same save matches no row and throws `DbUpdateConcurrencyException`. An entity whose `TenantId` is not set is refused with `TenantIsolationViolationException` before anything is written. |
-| Reading with no tenant | The query filter throws `NullReferenceException`. | Queries match no rows. Code and tests that expected the exception get empty results. |
+| Reading with no tenant | Before version 11, the query filter throws, with a `NullReferenceException` inside. From 11, queries match no rows. | Queries match no rows. Code and tests that expected the exception get empty results. |
 | Writing with no tenant | Throws `MultiTenantException`. | Throws `TenantNotResolvedException`. One context can allow it ([`OnMissingTenant`](efcore-integration.md#onmissingtenant-writes-with-no-tenant)). |
 | A write that names another tenant | `TenantMismatchMode` can throw, or with `Overwrite` and `Ignore`, replace or keep the other tenant's id. With `Overwrite`, an entity attached with another tenant's key and `TenantId` overwrites that tenant's row and moves it to the current tenant. | Throws `TenantIsolationViolationException` before anything is written. Maintenance code that writes across tenants uses a context of its own with `OnMissingTenant = Allow` and no tenant current. |
 | An `ExecuteUpdate` that sets `TenantId` | Not checked: the current tenant's rows move to the tenant it sets. | Throws `TenantIsolationViolationException` when the query is compiled. |

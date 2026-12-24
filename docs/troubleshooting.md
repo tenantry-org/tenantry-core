@@ -206,6 +206,15 @@ Use the asynchronous EF Core methods, or also set `GetConnectionString`. With on
 context from `AddDbContextPerTenantDatabase` reads its connection string when it first opens a connection, and a
 synchronous call cannot ([Database per tenant](efcore-integration.md#database-per-tenant)).
 
+## Finding a tenant fails with "there is no tenant database to connect this … to"
+
+Your tenant store takes the `DbContext` you registered with `AddDbContextPerTenantDatabase`. That context connects to the
+current tenant's database, and no tenant is current while the store is looking one up. Give the store a context of its
+own, over the database that holds your tenants table ([Writing a store](tenant-stores.md#writing-a-store)).
+
+Outside a store, the context was created with no tenant: open a scope for one first
+([Non-HTTP hosts](non-http-hosts.md#running-work-as-a-tenant)).
+
 ## Claim-based resolution or validation never matches
 
 - `UseTenantry()` runs before `UseAuthentication()`, so `HttpContext.User` is empty

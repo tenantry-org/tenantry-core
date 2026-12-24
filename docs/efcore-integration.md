@@ -5,7 +5,8 @@ queries on `ITenantEntity<TKey>` entities to the current tenant ([read
 isolation](#read-isolation-the-global-query-filter)), and a `SaveChanges` interceptor that stamps and checks writes
 ([write isolation](#write-isolation-the-interceptor)). It works on any `DbContext`, pooled or not, with no base class or
 interface, and uses only standard EF Core features ([tested providers](#tested-providers)). It reads the same
-`ITenantContext<TKey>` as the rest of Tenantry, so HTTP and non-HTTP hosts behave the same.
+`ITenantContext<TKey>` as the rest of Tenantry, so HTTP and non-HTTP hosts behave the same. To choose between a shared
+database and a database per tenant, see [Choosing how to isolate tenants](choosing-isolation.md).
 
 ## Setup at a glance
 
@@ -267,6 +268,11 @@ builder.Services.AddTenantry<string>(tenant => tenant
 
 - It registers a scoped `AppDbContext` and an `IDbContextFactory<AppDbContext>`. Use it instead of `AddDbContext`,
   `AddDbContextPool` or `AddPooledDbContextFactory` ([why](#why-database-per-tenant-has-its-own-registration)).
+- A tenant's id becomes part of its connection string here. If tenants choose their own `string` ids, accept only letters,
+  digits and hyphens when one signs up: an id such as `x;Database=app_globex` would open another tenant's database. Or
+  set the name with the provider's connection string builder, which quotes it.
+- The store that finds tenants needs a context of its own, as this one cannot be created before a tenant is found
+  ([Writing a store](tenant-stores.md#writing-a-store)).
 - Call `UseConnectionStrings` first, or it throws. An `ITenantConnectionStringProvider<TKey>` of your own must be a
   singleton, as the factory is one.
 - It applies `UseTenantry()` before your configuration, so interceptors you add there run after Tenantry's. They see

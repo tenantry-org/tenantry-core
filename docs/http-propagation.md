@@ -95,9 +95,12 @@ static bool HasScope(ClaimsPrincipal user, string scope) =>
     user.FindAll("scope").SelectMany(c => c.Value.Split(' ')).Contains(scope);
 ```
 
-The claim's type and shape depend on your identity provider: Microsoft Entra ID puts scopes in `scp`, and a
-client-credentials token may be easier to recognise by its `client_id` or `azp` claim. Mutual TLS works too: check
-`http.Connection.ClientCertificate`.
+The claim's type and shape depend on your identity provider. Look at a token your calling service really gets, and at how
+your application reads it: `AddJwtBearer` renames some claims unless you set `options.MapInboundClaims = false`. With
+Microsoft Entra ID, for example, a user's delegated scopes are in `scp`, which it renames to
+`http://schemas.microsoft.com/identity/claims/scope`. A token a service gets for itself has no user and may have no
+scopes, so check what your provider puts there instead, such as an application role or the client's id. Mutual TLS works
+too: check `http.Connection.ClientCertificate`.
 
 - When the check fails, the header is ignored and the next resolver runs.
 - The check reads the authenticated user, so the resolver runs after `app.UseAuthentication()`
@@ -117,11 +120,17 @@ using Tenantry;
 builder.Services.AddTenantry<Guid>(tenant => tenant
     .ResolveFromSubdomain(o => o.BaseDomains.Add("example.com"))
     .ResolveFromPropagationHeader(http => HasScope(http.User, "internal"))
+    // A user may use only the tenants their token lists. Your own services may use any.
+    .ValidateTenantAccess((http, t) =>
+        HasScope(http.User, "internal") || http.User.HasClaim("tenant_id", t.TenantId.ToString()))
     .UseStore<EfCoreTenantStore>());
 
 static bool HasScope(ClaimsPrincipal user, string scope) =>
     user.FindAll("scope").SelectMany(c => c.Value.Split(' ')).Contains(scope);
 ```
+
+`ValidateTenantAccessByClaim` alone would refuse the services here, as their tokens list no tenant
+([Access control](access-control.md)).
 
 ### A trusted caller can name any tenant
 

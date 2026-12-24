@@ -13,7 +13,8 @@ The packages target net10.0 and net11.0. The net11.0 builds depend on .NET 11.0.
 10 November 2026 were built against its release candidate.
 
 .NET 8 and 9, which Microsoft stopped patching on 10 November 2026, are not supported from 0.8: Tenantry 0.7 is the
-last release with net8.0 and net9.0 builds. Move to .NET 10.
+last release with net8.0 and net9.0 builds. Tenantry 0.7 and its documentation said those would be supported until
+10 November 2027. That is withdrawn: 0.7 gets no more fixes for them. Move to .NET 10.
 
 ## EF Core
 
@@ -42,6 +43,10 @@ These combinations run the write-isolation suite against a real database on ever
 | MySQL 8.4 | `Microting.EntityFrameworkCore.MySql` 10.0.12, 11.0.0 | .NET 10, 11 | Tested |
 | MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) 10.0.9 | .NET 10 | Tested |
 | MySQL 8.4 | `MySql.EntityFrameworkCore` (Oracle) | .NET 11 | Not tested (only a preview, built against an EF Core 11 preview) |
+
+Oracle's provider and its driver, `MySql.Data`, are licensed under GPL-2.0 with Oracle's Universal FOSS Exception.
+Shipping them inside software that customers install, under a licence of your own, may need a commercial licence from
+Oracle. Running them on your own servers distributes nothing. Tenantry's packages depend on neither.
 
 `Microting.EntityFrameworkCore.MySql` is a maintained fork of `Pomelo.EntityFrameworkCore.MySql`, which has no release for
 EF Core 10 or later. It keeps Pomelo's API and its MIT licence.

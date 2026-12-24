@@ -123,7 +123,8 @@ internal sealed class TenantDatabaseContexts<
         _tenantContext.CurrentTenant
         ?? throw new TenantNotResolvedException(
             $"No tenant is current, so there is no tenant database to connect this '{typeof(TContext).Name}' to. " +
-            "Create it during a request (after app.UseTenantry()) or inside a scope from ITenantScopeFactory.");
+            "Create it during a request (after app.UseTenantry()) or inside a scope from ITenantScopeFactory. " +
+            "If your tenant store takes this context, give it one of its own: tenants are found before one is current.");
 
     // A null connection string is read later, when the context opens a connection.
     private static TContext Connect(TContext context, ITenantDescriptor<TKey> tenant, string? connectionString)

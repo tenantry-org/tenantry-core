@@ -68,16 +68,15 @@ builder.Services.AddTenantry<string>(tenant =>
     tenant.UseInMemoryStore(tenants);                              // use a database-backed store in production
 });
 
-builder.Services.AddDbContext<NotesDbContext>(options => options
-    .UseSqlite(builder.Configuration.GetConnectionString("Notes"))
-    .UseTenantry()); // filters queries and checks writes by the current tenant
+builder.Services.AddNotesDbContext(options => options.UseSqlite(builder.Configuration.GetConnectionString("Notes")));
 
 var app = builder.Build();
 
-// Create the schema on startup. Use EF Core migrations in production.
+// Apply the migrations at startup, which suits development. In production, apply them as a step of your deployment
+// (https://learn.microsoft.com/ef/core/managing-schemas/migrations/applying), before the new version starts.
 await using (var scope = app.Services.CreateAsyncScope())
 {
-    await scope.ServiceProvider.GetRequiredService<NotesDbContext>().Database.EnsureCreatedAsync();
+    await scope.ServiceProvider.GetRequiredService<NotesDbContext>().Database.MigrateAsync();
 }
 
 // Behind a proxy that terminates TLS, call app.UseForwardedHeaders() here first, with ForwardedHeadersOptions that
