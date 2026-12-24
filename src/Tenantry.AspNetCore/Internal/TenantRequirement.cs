@@ -106,10 +106,15 @@ internal static class TenantRequirement
     }
 
     // With both on one declaration, it requires a tenant.
-    private static bool? On(MemberInfo member) =>
-        member.IsDefined(typeof(RequireTenantAttribute), inherit: false) ? true
-        : member.IsDefined(typeof(AllowMissingTenantAttribute), inherit: false) ? false
-        : null;
+    private static bool? On(MemberInfo member)
+    {
+        if (member.IsDefined(typeof(RequireTenantAttribute), inherit: false))
+        {
+            return true;
+        }
+
+        return member.IsDefined(typeof(AllowMissingTenantAttribute), inherit: false) ? false : null;
+    }
 
     private static bool? First(IEnumerable<object> metadata) =>
         metadata.Select(Says).FirstOrDefault(says => says is not null);

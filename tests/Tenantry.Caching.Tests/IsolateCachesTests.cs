@@ -529,7 +529,7 @@ public sealed class IsolateCachesTests
     [Fact]
     public async Task AKeyTypeThatWritesEveryIdAlike_IsRefused_RatherThanSharingEntries()
     {
-        ServiceCollection services = new();
+        ServiceCollection services = [];
         services.AddSingleton<HybridCache>(_inner);
         services.AddTenantry<UnprintableId>(tenant => tenant.UseInMemoryStore([]).IsolateCaches());
         await using var provider = services.BuildServiceProvider();

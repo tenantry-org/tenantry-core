@@ -303,10 +303,7 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
         await RejectAsync(context, resolution with { Result = ResolutionResult.AccessDenied }).ConfigureAwait(false);
     }
 
-    // Runs the rest of the pipeline, then looks for what the request needed and only had later: an endpoint routing
-    // chose after this middleware ran, or a user the authentication middleware signed in after it (it sets
-    // IAuthenticationFeature on every request it runs for, so a user signed in later by other code, such as
-    // authorization with a scheme that is not the default, is not mistaken for it). Each is logged once.
+    // Runs the rest of the pipeline, then looks for what the request needed and only had later.
     // Before routing, a request without a tenant still fails closed: an endpoint routing chooses that requires one is
     // replaced by one that rejects the request. One with a tenant has its endpoint check the user before it runs.
     private async Task NextAsync(HttpContext context, bool endpointWasNull, TenantResolution<TKey> resolution)
@@ -350,6 +347,15 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
             }
         }
 
+        await WarnIfTooEarlyAsync(context, endpointWasNull, resolution).ConfigureAwait(false);
+    }
+
+    // Logs, once each, that this middleware ran before what it needed: an endpoint routing chose after it, or a user the
+    // authentication middleware signed in after it (that sets IAuthenticationFeature on every request it runs for, so a
+    // user signed in later by other code, such as authorization with a scheme that is not the default, is not mistaken
+    // for it).
+    private async ValueTask WarnIfTooEarlyAsync(HttpContext context, bool endpointWasNull, TenantResolution<TKey> resolution)
+    {
         if (endpointWasNull &&
             Volatile.Read(ref _warnedBeforeRouting) == 0 &&
             context.GetEndpoint() is { } endpoint &&
@@ -598,8 +604,8 @@ internal sealed class TenantResolutionMiddleware<TKey> where TKey : IEquatable<T
 
         response.StatusCode = StatusCodes.Status200OK;
         response.ContentType = "application/grpc";
-        response.Headers["grpc-message"] = message;
-        response.Headers["grpc-status"] = ((statusCode, result) switch
+        response.Headers.GrpcMessage = message;
+        response.Headers.GrpcStatus = ((statusCode, result) switch
         {
             (StatusCodes.Status401Unauthorized, _) => unauthenticated,
             (StatusCodes.Status403Forbidden, _) => permissionDenied,

@@ -105,6 +105,12 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
             state.MapsTenantOwned.TryAdd(mapped.Context.OriginalDefinition, 0);
         }
 
+        CollectRegistration(invocation, types, state);
+    }
+
+    // A call that registers a context or configures its options, and what those options do.
+    private static void CollectRegistration(IInvocationOperation invocation, KnownTypes types, State state)
+    {
         var method = invocation.TargetMethod;
 
         var core = KnownTypes.IsDeclaredBy(method, types.ServiceCollectionExtensions);
@@ -140,6 +146,12 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        JudgeOptions(call, options, invocation, types, state);
+        state.Calls.Add(call);
+    }
+
+    private static void JudgeOptions(Call call, IOperation options, IInvocationOperation invocation, KnownTypes types, State state)
+    {
         switch (options)
         {
             case IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }:
@@ -174,8 +186,6 @@ public sealed class ContextWithoutUseTenantryAnalyzer : DiagnosticAnalyzer
                 call.Applies = true;
                 break;
         }
-
-        state.Calls.Add(call);
     }
 
     // An Add...<TContext> extension of another assembly that takes the options as an optional delegate and cannot call

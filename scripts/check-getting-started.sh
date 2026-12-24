@@ -24,8 +24,9 @@ cleanup() {
 trap cleanup EXIT
 
 fail() {
-  echo "FAIL $1" >&2
-  [[ $# -lt 2 ]] || sed 's/^/     /' "$2" >&2
+  local message="$1" log="${2:-}"
+  echo "FAIL $message" >&2
+  [[ -z "$log" ]] || sed 's/^/     /' "$log" >&2
   exit 1
 }
 

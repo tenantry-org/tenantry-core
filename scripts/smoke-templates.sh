@@ -54,6 +54,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The log of the template being tested, indented under the failure that names it.
+show_log() {
+  sed 's/^/     /' "$log" >&2
+}
+
 hive="$work/hive"
 dotnet new install "${template_package[0]}" --debug:custom-hive "$hive" >/dev/null
 
@@ -145,7 +150,7 @@ for template in tenantry-api tenantry-worker; do
   cd "$app"
   if ! dotnet build Smoke.csproj -c Release -warnaserror ${advisories[@]+"${advisories[@]}"} > "$log" 2>&1; then
     echo "FAIL $template (build)" >&2
-    sed 's/^/     /' "$log" >&2
+    show_log
     failed=1
     cd "$repo"
     continue
@@ -187,7 +192,7 @@ for template in tenantry-api tenantry-worker; do
       echo "ok   $template ($result)"
     else
       echo "FAIL $template (${result:-${url:-did not start listening}})" >&2
-      sed 's/^/     /' "$log" >&2
+      show_log
       failed=1
     fi
   else
@@ -207,7 +212,7 @@ for template in tenantry-api tenantry-worker; do
       echo "ok   $template (processed acme's and globex's messages; dropped initech's and suspended umbrella's; logged the failing one and kept running)"
     else
       echo "FAIL $template ($([[ $status -eq 124 ]] && echo "no message for globex in ${deadline_seconds}s" || echo "did not process the messages as expected"))" >&2
-      sed 's/^/     /' "$log" >&2
+      show_log
       failed=1
     fi
   fi
@@ -217,13 +222,13 @@ for template in tenantry-api tenantry-worker; do
   cd "$tested/Smoke.Tests"
   if ! dotnet test > "$log" 2>&1; then
     echo "FAIL $template (its isolation test does not pass)" >&2
-    sed 's/^/     /' "$log" >&2
+    show_log
     failed=1
   else
     sed -i.bak '/options\.UseTenantry(/d' ../*.cs
     if dotnet test > "$log" 2>&1 || ! grep -q "Assert.Empty() Failure" "$log"; then
       echo "FAIL $template (its isolation test does not fail without UseTenantry())" >&2
-      sed 's/^/     /' "$log" >&2
+      show_log
       failed=1
     else
       echo "ok   $template --tests (its isolation test passes, and fails without UseTenantry())"
