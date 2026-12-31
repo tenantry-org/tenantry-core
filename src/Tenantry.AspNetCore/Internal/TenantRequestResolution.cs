@@ -13,9 +13,21 @@ internal sealed record TenantResolution<TKey>(
     ResolutionResult Result,
     string? Identifier,
     ITenantDescriptor<TKey>? Tenant,
-    List<ITenantResolver>? MissedResolvers)
+    List<ITenantResolver>? MissedResolvers,
+    ITenantResolver? UserResolver = null)
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
+    /// <summary>
+    /// Whether the request's user, who changed after the tenant was resolved, still names it. Always so for a tenant that
+    /// was not read from the user.
+    /// </summary>
+    public async ValueTask<bool> IsStillNamedAsync(HttpContext context) =>
+        UserResolver is null ||
+        string.Equals(
+            await UserResolver.ResolveAsync(context, context.RequestAborted).ConfigureAwait(false),
+            Identifier,
+            StringComparison.Ordinal);
+
     /// <summary>
     /// Whether a missed resolver of this kind finds an identifier now that the pipeline has given it what it reads.
     /// </summary>
@@ -123,6 +135,7 @@ internal sealed class TenantRequestResolution<TKey>
         var cancellationToken = context.RequestAborted;
         string? identifier = null;
         var isTenantId = false;
+        ITenantResolver? userResolver = null;
         List<ITenantResolver>? missedResolvers = null;
 
         foreach (var resolver in context.RequestServices.GetServices<ITenantResolver>())
@@ -141,6 +154,7 @@ internal sealed class TenantRequestResolution<TKey>
             if (!string.IsNullOrWhiteSpace(identifier))
             {
                 isTenantId = resolver is PropagationHeaderTenantResolver;
+                userResolver = resolver.RequiresUser ? resolver : null;
                 break;
             }
 
@@ -176,7 +190,7 @@ internal sealed class TenantRequestResolution<TKey>
             return new(ResolutionResult.Inactive, identifier, tenant, missedResolvers);
         }
 
-        return new(ResolutionResult.Resolved, identifier, tenant, missedResolvers);
+        return new(ResolutionResult.Resolved, identifier, tenant, missedResolvers, userResolver);
     }
 
     // The authentication middleware has not run yet, so a resolver that reads the user saw none, or routing

@@ -304,6 +304,71 @@ public sealed partial class BlazorServerTests
         _runs.Should().Be(1);
     }
 
+    // Globex's request raises the event, so the component's handler starts with globex current, in InvokeAsync too.
+    [Fact(Timeout = 30_000)]
+    public async Task WorkAnotherTenantsRequestStarts_RunsAsTheCircuitsTenant()
+    {
+        await using var app = await StartAsync();
+        await using var circuit = await CircuitConnection.OpenAsync(app, "acme");
+        var orders = app.Services.GetRequiredService<OrderEvents>();
+
+        using (app.Services.GetRequiredService<ITenantContextSetter<string>>().MakeCurrent(Globex))
+        {
+            orders.Raise();
+        }
+
+        (await orders.Handled.WaitAsync(TestContext.Current.CancellationToken)).Should().Be(("globex", "acme", "globex"), "before, in and after RunAsync");
+    }
+
+    [Fact]
+    public async Task ACircuitWithoutATenant_RunsWorkWithoutOne()
+    {
+        await using var provider = Build();
+        using var circuit = provider.CreateScope();
+        await Open(circuit);
+
+        using (Current(provider))
+        {
+            var tenant = circuit.ServiceProvider.GetRequiredService<ITenantCircuit>();
+            tenant.Tenant.Should().BeNull();
+            (await tenant.RunAsync(() => Task.FromResult(CurrentId(provider)))).Should().BeNull();
+            CurrentId(provider).Should().Be("acme");
+        }
+    }
+
+    [Theory]
+    [InlineData(true, typeof(TenantNotFoundException))]
+    [InlineData(false, typeof(TenantInactiveException))]
+    public async Task WorkOfATenantDeletedOrSuspendedSince_DoesNotRun(bool deleted, Type expected)
+    {
+        await using var provider = Build();
+        using var circuit = provider.CreateScope();
+
+        using (Current(provider))
+        {
+            await Open(circuit);
+        }
+
+        if (deleted)
+        {
+            _tenants.Delete("acme");
+        }
+        else
+        {
+            _tenants.Suspend("acme");
+        }
+
+        var run = () => circuit.ServiceProvider.GetRequiredService<ITenantCircuit>().RunAsync(() =>
+        {
+            _runs++;
+            return Task.CompletedTask;
+        });
+
+        (await run.Should().ThrowAsync<Exception>()).Which.Should().BeOfType(expected);
+        _runs.Should().Be(0);
+        CurrentId(provider).Should().BeNull();
+    }
+
     [Fact]
     public void AddingItTwice_AddsOneHandler()
     {
@@ -326,6 +391,7 @@ public sealed partial class BlazorServerTests
         builder.Services.AddSignalR(options => options.AddTenantry());
         builder.Services.AddRazorComponents().AddInteractiveServerComponents().AddTenantry();
         builder.Services.AddSingleton<ClosedCircuits>();
+        builder.Services.AddSingleton<OrderEvents>();
         builder.Services.AddScoped<CircuitHandler, ClosedCircuitHandler>();
 
         var app = builder.Build();
@@ -349,6 +415,9 @@ public sealed partial class BlazorServerTests
 
     private static IDisposable Current(IServiceProvider provider) =>
         provider.GetRequiredService<ITenantContextSetter<string>>().MakeCurrent(Acme);
+
+    private static string? CurrentId(IServiceProvider provider) =>
+        provider.GetRequiredService<ITenantContext<string>>().CurrentTenantId;
 
     private static TenantActivityCircuitHandler Handler(IServiceScope circuit) =>
         circuit.ServiceProvider.GetServices<CircuitHandler>().OfType<TenantActivityCircuitHandler>().Single();
@@ -398,9 +467,50 @@ public sealed partial class BlazorServerTests
         }
     }
 
-    public sealed class Greeting : ComponentBase
+    public sealed class Greeting : ComponentBase, IDisposable
     {
+        [Inject]
+        public OrderEvents Orders { get; set; } = null!;
+
+        [Inject]
+        public ITenantCircuit Circuit { get; set; } = null!;
+
+        [Inject]
+        public ITenantContext<string> Tenant { get; set; } = null!;
+
+        protected override void OnInitialized() => Orders.Saved += OnSaved;
+
         protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, "Hello");
+
+        public void Dispose() => Orders.Saved -= OnSaved;
+
+        private void OnSaved(object? sender, EventArgs e) =>
+            _ = InvokeAsync(async () =>
+            {
+                var before = Tenant.CurrentTenantId;
+                var during = await Circuit.RunAsync(async () =>
+                {
+                    await Task.Yield();
+                    StateHasChanged();
+                    return Tenant.CurrentTenantId;
+                });
+                Orders.Handle((before, during, Tenant.CurrentTenantId));
+            });
+    }
+
+    /// <summary>An event in the process, which one tenant's request raises and every tenant's components handle.</summary>
+    public sealed class OrderEvents
+    {
+        private readonly TaskCompletionSource<(string? Before, string? During, string? After)> _handled =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public event EventHandler? Saved;
+
+        public Task<(string? Before, string? During, string? After)> Handled => _handled.Task;
+
+        public void Raise() => Saved?.Invoke(this, EventArgs.Empty);
+
+        public void Handle((string? Before, string? During, string? After) tenants) => _handled.TrySetResult(tenants);
     }
 
     /// <summary>Completes when the first circuit closes, and when the second does.</summary>

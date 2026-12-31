@@ -13,7 +13,7 @@ namespace Tenantry.AspNetCore.Internal;
 /// </summary>
 internal sealed class TenantActivityCircuitHandler(IServiceProvider services) : CircuitHandler
 {
-    private const string Registration = "AddInteractiveServerComponents().AddTenantry()";
+    internal const string Registration = "AddInteractiveServerComponents().AddTenantry()";
 
     // The tenant of the request that opened the circuit. An activity runs in the flow of the circuit's connection, and
     // a reconnect brings a new one, whose request may have resolved another tenant or none.
@@ -28,7 +28,8 @@ internal sealed class TenantActivityCircuitHandler(IServiceProvider services) : 
 
     public override Task OnCircuitOpenedAsync(Circuit circuit, CancellationToken cancellationToken)
     {
-        _tenant = TenantActivityCheck.CurrentTenant(services, Registration);
+        // Creates the circuit's ITenantCircuit here, while the tenant of the request that opened the circuit is current.
+        _tenant = services.GetRequiredService<ITenantCircuit>().Tenant;
         _opened = true;
         if (services.GetService<PersistentComponentState>() is { } state)
         {

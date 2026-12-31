@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Tenantry.AspNetCore.Tests;
 
@@ -117,6 +118,22 @@ public sealed class PerTenantSignInTests
 
         user.FindAll("tenant_id").Should().ContainSingle().Which.Value.Should().Be("acme");
         user.FindFirst("sub")!.Value.Should().Be("1");
+    }
+
+    // OpenID Connect signs in with a CaseSensitiveClaimsIdentity, and a cookie reads the user back as a ClaimsIdentity,
+    // which ignores the case of a claim's type.
+    [Theory]
+    [InlineData("tenant_id")]
+    [InlineData("TENANT_ID")]
+    public void SetTenantClaim_LeavesNoOtherTenant_InTheUserACookieStores(string providersClaim)
+    {
+        ClaimsPrincipal user = new(new CaseSensitiveClaimsIdentity([new Claim(providersClaim, "globex")], "oidc"));
+
+        user.SetTenantClaim("acme");
+
+        var stored = TicketSerializer.Default.Serialize(new AuthenticationTicket(user, "Cookies"));
+        TicketSerializer.Default.Deserialize(stored)!.Principal.FindAll("tenant_id")
+            .Should().ContainSingle().Which.Value.Should().Be("acme");
     }
 
     [Fact]

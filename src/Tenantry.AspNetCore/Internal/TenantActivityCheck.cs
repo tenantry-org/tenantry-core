@@ -55,6 +55,18 @@ internal static class TenantActivityCheck
         KeyType(services, registration).Accept(new Current(services));
 
     /// <summary>
+    /// Makes <paramref name="tenant"/> current, or no tenant for <see langword="null"/>, until the returned handle is
+    /// disposed.
+    /// </summary>
+    /// <param name="services">The services of the call.</param>
+    /// <param name="registration">
+    /// The Tenantry method that added the check, for the error without <c>AddTenantry</c>.
+    /// </param>
+    /// <param name="tenant">A tenant from <see cref="CurrentTenant"/>, or <see langword="null"/>.</param>
+    public static IDisposable MakeCurrent(IServiceProvider services, string registration, ITenantDescriptor? tenant) =>
+        KeyType(services, registration).Accept(new MakesCurrent(services, tenant));
+
+    /// <summary>
     /// <paramref name="tenant"/>'s id as text (<see cref="TenantIds.Format{TKey}"/>), or <see langword="null"/> for
     /// none.
     /// </summary>
@@ -129,6 +141,17 @@ internal static class TenantActivityCheck
         public string Visit<TKey>()
             where TKey : IEquatable<TKey>, IParsable<TKey> =>
             TenantIds.Format(((ITenantDescriptor<TKey>)tenant).TenantId);
+    }
+
+    private sealed class MakesCurrent(IServiceProvider services, ITenantDescriptor? tenant)
+        : ITenantKeyTypeVisitor<IDisposable>
+    {
+        public IDisposable Visit<TKey>()
+            where TKey : IEquatable<TKey>, IParsable<TKey>
+        {
+            var setter = services.GetRequiredService<ITenantContextSetter<TKey>>();
+            return tenant is null ? setter.MakeNoTenantCurrent() : setter.MakeCurrent((ITenantDescriptor<TKey>)tenant);
+        }
     }
 
     private sealed class Current(IServiceProvider services) : ITenantKeyTypeVisitor<ITenantDescriptor?>
