@@ -79,7 +79,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tenant's pairs of ids, and `ExecuteUpdate` and `ExecuteDelete` on it changed them
   ([Many-to-many relationships](docs/efcore-advanced.md#many-to-many-relationships)).
 - An `ExecuteUpdate` that sets `TenantId` through an indexer property (`e => e["TenantId"]`) is refused like any other.
-
+- `ClaimsPrincipal.SetTenantClaim` removes the claims an identity provider sent whatever their case. OpenID Connect signs
+  users in with claims that compare case, and a cookie reads them back without, so a provider's `TENANT_ID` claim became a
+  second `tenant_id` on the next request: a tenant that ran its own provider could sign its users in to another tenant.
+- A request whose endpoint is chosen again after `app.UseTenantry()`, by URL rewriting or an error page, is checked for that
+  endpoint: it needs a tenant if the endpoint requires one, and the access validators see the user the endpoint signs in.
+- A tenant read from the signed-in user (`ResolveFromClaim`, or a resolver with `RequiresUser`) is read again when the
+  endpoint or your middleware signs in another user. If they name another tenant, the request gets `403`. Before, without an
+  access validator, they ran in the first user's tenant.
+- A Blazor Server component can run work that another tenant's request starts as its own circuit's tenant, with
+  `ITenantCircuit` (below). The guide said the circuit's tenant stayed current for all of the circuit's activity, but an event
+  raised in the process runs its handlers as the tenant that raised it, so a component that reloaded its data then showed
+  another tenant's rows ([Events from outside a circuit](docs/aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit)).
+- The tenant administration example checks ids with a pattern that ends in `\z`. `$` accepted a line break at the end, which
+  the resolvers trim, so whoever could create `"acme\n"` got a tenant whose users were `acme`'s. If you copied it, change it and
+  look for ids with white space at either end ([Managing tenants](docs/tenant-stores.md#managing-tenants)).
 - `IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse a tenant key type that does not read back what
   it writes. Before, a key type without a `ToString()` of its own gave every tenant the same key, so tenants shared
   cache entries, cached responses and options.
@@ -98,6 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ITenantCircuit`, which `AddInteractiveServerComponents().AddTenantry()` registers: the tenant a Blazor Server circuit
+  opened with, and `RunAsync`, which runs a component's work as that tenant.
 - `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.
 - Warning 2009, for an entity type that belongs to a tenant's row and is not tenant-owned; warning 2010, for a shared row
   whose deletion deletes every tenant's rows that reference it; and event 2011, for an update or delete of an entity with

@@ -199,6 +199,9 @@ your caller, and concurrent requests never see each other's tenant. `ITenantCont
 - Do not hold a scope open across a `yield return`. An `async` iterator loses the tenant after its first `yield`, and an
   ordinary one leaves its tenant current in the code that reads it. Collect the results inside the scope and return
   them, or make the tenant current where they are read.
+- An event handler runs as the tenant of the code that raises the event, not of the object that subscribed. That matters
+  for objects that outlive a request, such as a Blazor Server component: see
+  [Events from outside a Blazor Server circuit](aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit).
 - A `Task.Run(...)` started inside a scope inherits the tenant it had then. For work that runs after the scope is
   disposed, capture the tenant id and run the work by id ([Non-HTTP hosts](non-http-hosts.md)).
 

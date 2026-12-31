@@ -2,7 +2,7 @@
 
 Namespace: `Microsoft.Extensions.DependencyInjection` · Package: `Tenantry.AspNetCore` · [API reference](README.md)
 
-Tenantry's check of each Blazor Server circuit's activity.
+Tenantry's check of each Blazor Server circuit's activity, and its [`ITenantCircuit`](tenantry-itenantcircuit.md).
 
 ```csharp
 public static class TenantryServerSideBlazorBuilderExtensions
@@ -12,7 +12,7 @@ public static class TenantryServerSideBlazorBuilderExtensions
 
 ### `AddTenantry(IServerSideBlazorBuilder)`
 
-Ends a Blazor Server circuit whose tenant no longer exists or is no longer active, at the circuit's next browser event, JavaScript interop call or navigation, so suspending or deleting a tenant stops the circuits it already has open.
+Ends a Blazor Server circuit whose tenant no longer exists or is no longer active, at the circuit's next browser event, JavaScript interop call or navigation, so suspending or deleting a tenant stops the circuits it already has open. Also adds [`ITenantCircuit`](tenantry-itenantcircuit.md), which a component uses to reload when something outside its circuit tells it to.
 
 ```csharp
 public static IServerSideBlazorBuilder AddTenantry(this IServerSideBlazorBuilder builder)
@@ -31,5 +31,7 @@ The handler then looks the circuit's tenant up again with [`ITenantLookup<TKey>`
 On .NET 10 and later, Blazor can pause a circuit (`Blazor.pauseCircuit()`, or when it evicts a disconnected one) and resume its state in a new circuit, whose tenant is the resuming request's. The handler records the circuit's tenant in the state Blazor keeps, and refuses the resumed circuit's first activity, which adds its components, when the request that resumed it resolved another tenant or none, or when the state records no tenant (a circuit paused without this handler): [`TenantNotResolvedException`](tenantry-tenantnotresolvedexception.md) when the state records a tenant and the request resolved none, and `InvalidOperationException` otherwise. The circuit then ends before it renders anything.
 
 A refused activity does not run, and Blazor ends the circuit as it does for any unhandled exception.
+
+Only inbound activity is checked, and only it runs with the circuit's tenant current. An event handler that another request, a background service or a timer calls runs with that caller's tenant, or none, inside `InvokeAsync` too: run its work with [`ITenantCircuit.RunAsync`](tenantry-itenantcircuit.md).
 
 An activity throws `InvalidOperationException` if Tenantry is not registered.

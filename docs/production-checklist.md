@@ -14,6 +14,11 @@ What to check before an application that uses Tenantry serves real tenants. Each
       ([Tenant resolution](tenant-resolution.md)).
 - [ ] SignalR messages go to groups named with the tenant's id
       ([SignalR and Blazor Server](aspnetcore-integration.md#signalr-and-blazor-server)).
+- [ ] Blazor Server components run what another request, a service or a timer starts in them with
+      `ITenantCircuit.RunAsync`
+      ([Events from outside a circuit](aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit)).
+- [ ] Every place that creates a tenant, a public sign-up above all, checks the new id with a pattern that ends in `\z`
+      ([Managing tenants](tenant-stores.md#managing-tenants)).
 
 ## Where tenants come from
 
