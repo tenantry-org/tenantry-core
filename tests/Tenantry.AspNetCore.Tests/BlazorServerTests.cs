@@ -358,6 +358,7 @@ public sealed partial class BlazorServerTests
             _tenants.Suspend("acme");
         }
 
+        // ReSharper disable once AccessToDisposedClosure
         var run = () => circuit.ServiceProvider.GetRequiredService<ITenantCircuit>().RunAsync(() =>
         {
             _runs++;

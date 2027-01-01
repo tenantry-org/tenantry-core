@@ -99,7 +99,8 @@ var categories = await db.Categories
 - If the query is meant to cross tenants (an admin report, maintenance), put it behind an authorization check of its
   own, and suppress the warning there with the reason.
 - If it is meant to ignore another filter only, name that filter, which keeps the tenant filter:
-  `IgnoreQueryFilters(["SoftDelete"])`. A call that names filters is reported only when a name among them is the
+  `IgnoreQueryFilters(["SoftDelete"])`, or `IgnoreQueryFilters([TenantryQueryFilters.Application])` for one set without a
+  name ([Combining with your own query filters](efcore-integration.md#combining-with-your-own-query-filters)). A call that names filters is reported only when a name among them is the
   tenant filter's, `TenantryQueryFilters.Tenant`.
 
 The rule looks at one expression ([Details](#what-tny1002-looks-at)). It does not see:

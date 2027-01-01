@@ -1,0 +1,9 @@
+@page "/handled"
+@inject Tenantry.ITenantContext<string> Tenant
+@{ Layout = null; }
+@functions {
+    public void OnGet()
+    {
+    }
+}
+@Tenant.CurrentTenantId @User.Identity?.AuthenticationType

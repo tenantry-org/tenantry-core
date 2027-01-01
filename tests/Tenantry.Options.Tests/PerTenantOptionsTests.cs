@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,22 @@ public sealed class PerTenantOptionsTests
             provider.GetRequiredService<IOptionsMonitor<BrandingOptions>>().CurrentValue.Colour.Should().Be(colour);
             provider.GetRequiredService<IOptionsMonitor<BrandingOptions>>().CurrentValue.Name.Should().Be("default", "the ordinary configuration applies first");
         }
+    }
+
+    [Fact]
+    public void AKeyTypeThatWritesEveryIdAlike_IsRefused_RatherThanSharingValues()
+    {
+        ServiceCollection services = new();
+        services.AddTenantry<AlikeId>(tenant => tenant.ConfigurePerTenant(perTenant =>
+            perTenant.Configure<BrandingOptions>((options, t) => options.Name = t.Name)));
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<BrandingOptions>>();
+
+        using var acme = provider.GetRequiredService<ITenantContextSetter<AlikeId>>()
+            .MakeCurrent(new TenantDescriptor<AlikeId> { TenantId = new AlikeId { Value = "acme" }, Name = "Acme" });
+
+        monitor.Invoking(m => m.CurrentValue)
+            .Should().Throw<InvalidOperationException>().WithMessage("*AlikeId.TryParse does not read back*");
     }
 
     [Fact]
@@ -780,5 +797,25 @@ public sealed class PerTenantOptionsTests
 #pragma warning restore CA1822
 
         public void Dispose() => Interlocked.Increment(ref Disposed);
+    }
+
+    // A class without a ToString() of its own.
+    private sealed class AlikeId : IEquatable<AlikeId>, IParsable<AlikeId>
+    {
+        public required string Value { get; init; }
+
+        public static AlikeId Parse(string s, IFormatProvider? provider) => new() { Value = s };
+
+        public static bool TryParse(string? s, IFormatProvider? provider, [NotNullWhen(true)] out AlikeId? result)
+        {
+            result = s is null ? null : new AlikeId { Value = s };
+            return result is not null;
+        }
+
+        public bool Equals(AlikeId? other) => other?.Value == Value;
+
+        public override bool Equals(object? obj) => Equals(obj as AlikeId);
+
+        public override int GetHashCode() => Value.GetHashCode(StringComparison.Ordinal);
     }
 }

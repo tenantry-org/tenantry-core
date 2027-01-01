@@ -250,7 +250,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 `CacheTenants` keeps each tenant the store finds in memory for the duration, by the id or identifier it was looked up
 with. It serves Tenantry's own lookups: the request middleware's and `ITenantLookup<TKey>`'s, which
 `ITenantScopeFactory.RunInScopeAsync` and Tenantry.Pro's jobs and messages use. A lookup that finds no tenant is not
-cached, so a tenant you add is found at once. `GetAllTenantsAsync` is never cached. Code that injects
+cached, so a tenant you add is found at once. Requests that arrive together for a tenant not yet cached, or whose entry
+has expired, each read the store. `GetAllTenantsAsync` is never cached. Code that injects
 `ITenantStore<TKey>` itself reads the store. The cache is bounded ([Cache limits](#cache-limits)).
 
 So a request that names no tenant, through a made-up subdomain, header, route value or claim, queries the store every

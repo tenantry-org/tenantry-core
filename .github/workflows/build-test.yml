@@ -281,9 +281,14 @@ jobs:
 
       - name: Check every action is pinned to a commit
         # A tag can be moved; a commit cannot. Dependabot keeps the pins and their version comments up to date.
+        # Comments are dropped before the check, and a reference may be quoted or in a flow mapping ({ uses: ... }). A
+        # local action (./) needs no pin; a Docker image needs its digest.
         run: |
-          if grep -rnE '^\s*(-\s*)?uses:\s*[^./][^@]*@' .github/workflows | grep -vE '@[0-9a-f]{40}( |$)'; then
-            echo "::error::Pin these actions to a full commit SHA, with the version in a comment (uses: owner/repo@<sha> # vX.Y.Z)"
+          q="[\"']?"
+          pinned="(\./[^\"'[:space:],}]*|[^\"'[:space:],}@]+@[0-9a-f]{40}|docker://[^\"'[:space:],}@]+@sha256:[0-9a-f]{64})"
+          if grep -rnE '[[:space:]{,-]uses:' .github/workflows | sed -E 's/^([^:]+:[0-9]+:)([^#]*)#.*$/\1\2/' |
+            grep -E '[[:space:]{,-]uses:' | grep -vE "uses:[[:space:]]*${q}${pinned}${q}[[:space:]]*([,}].*)?$"; then
+            echo "::error::Pin these actions to a full commit SHA, with the version in a comment (uses: owner/repo@<sha> # vX.Y.Z), and Docker images to a digest"
             exit 1
           fi
 

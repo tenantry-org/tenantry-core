@@ -23,7 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `ITenantActivityValidator<TKey>` registered as scoped or transient is now refused. Register it as a singleton with
   `tenant.ValidateTenantActivity<TValidator>()`, and have it create a scope for any scoped service it needs
   ([Suspended and inactive tenants](docs/tenant-stores.md#suspended-and-inactive-tenants)).
-- A class of your own that implements `ITenantBuilder<TKey>` adds `ValidateTenantActivity<TValidator>()`.
+- A class of your own that implements `ITenantBuilder<TKey>` adds `ValidateTenantActivity<TValidator>()`, and the forms of
+  it and of `UseStore<TStore>()` that `ITenantBuilder` declares.
+- A gRPC client that relied on `Internal` or `Unimplemented` for a call without a tenant it may use now gets
+  `FailedPrecondition`, `NotFound` or `PermissionDenied`
+  ([Status codes](docs/aspnetcore-integration.md#status-codes)).
 - An HTTP or gRPC client with `UseTenantry()` and no address or in an application without `AddTenantry`, or a scoped
   or transient `ITenantConnectionStringProvider<TKey>` for `AddDbContextPerTenantDatabase`, now stops the host as it
   starts. Fix the registration the error names.
@@ -116,6 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `UseStore<TStore>()` and `ValidateTenantActivity<TValidator>()` also follow a method that returns the builder without its
+  key type, such as `UseResolver<TResolver>()` ([Registration](docs/core-concepts.md#registration)).
 - `ITenantCircuit`, which `AddInteractiveServerComponents().AddTenantry()` registers: the tenant a Blazor Server circuit
   opened with, and `RunAsync`, which runs a component's work as that tenant.
 - `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.

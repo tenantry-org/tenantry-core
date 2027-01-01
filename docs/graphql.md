@@ -17,6 +17,22 @@ app.MapGraphQL().RequireTenant();
 endpoint does not answer under a route template, so resolve the tenant from the host, a subdomain, a claim or a header,
 and not from `/{tenant}/graphql`.
 
+That covers the Nitro IDE and the schema download (`/graphql?sdl`) on the same address: a browser that names no tenant gets
+an empty `400`. In development, give them addresses of their own:
+
+```csharp
+using ChilliCream.Nitro.App;
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapNitroApp("/ui").WithOptions(o => o.GraphQLEndpoint = "/graphql");
+    app.MapGraphQLSchema("/schema");
+}
+```
+
+Under `RequireTenantByDefault()`, add `.AllowMissingTenant()` to both. The IDE then sends its requests to `/graphql`, which
+still needs a tenant: with a header, set it in the IDE's connection settings.
+
 If a gateway sits in front of your services, it resolves the tenant and passes it on to each of them:
 [Propagating the tenant over HTTP](http-propagation.md).
 

@@ -1,7 +1,15 @@
 # ASP.NET Core Identity
 
 When tenants share the database ASP.NET Core Identity keeps users in, make the user type tenant-owned and its user
-names unique within a tenant. Tenantry then keeps each tenant's users apart like any other tenant-owned entity.
+names unique within a tenant. Tenantry then keeps each tenant's users apart like any other tenant-owned entity. This page
+uses these packages, with your database's EF Core provider:
+
+```bash
+dotnet add package Tenantry.AspNetCore
+dotnet add package Tenantry.EfCore
+dotnet add package Tenantry.Options
+dotnet add package Microsoft.AspNetCore.Identity.EntityFrameworkCore
+```
 
 ## The user type and context
 
@@ -140,7 +148,8 @@ permissions from it. They must not write as it, or renew or reissue the cookie w
 Give each tenant's cookies keys of their own, so no other tenant's handler can read them. Also name Identity's four
 cookie schemes per tenant whenever your tenants' hosts share cookies. Each tenant's handlers then read, check, renew and
 delete only that tenant's cookies. A user of one tenant is then anonymous on another: its sign-in page works, and their
-own session is untouched. This is the whole registration, the validator above included:
+own session is untouched. `ConfigurePerTenant` is in `Tenantry.Options` ([Per-tenant options](per-tenant-options.md)). This
+is the whole registration, the validator above included:
 
 ```csharp
 using Microsoft.AspNetCore.Authentication.Cookies;

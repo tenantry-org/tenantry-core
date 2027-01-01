@@ -4,7 +4,9 @@ using System.Text.Encodings.Web;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
+using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Rewrite;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Options;
@@ -72,6 +74,19 @@ public sealed class ChangedUserTests
         (await SendAsync(app, path, b: "acme", tenant: "acme")).Body.Should().Be("acme B");
     }
 
+    // ASP.NET Core's documentation authorizes a single handler of a Razor Page in a page filter, which may sign in a user.
+    [Fact]
+    public async Task AUserAPageFilterSignsIn_IsCheckedBeforeThePagesHandlerRuns()
+    {
+        await using var app = await StartAsync("page-filter", ByHeaderForMembers);
+
+        var (status, body) = await SendAsync(app, "/handled?become=globex", tenant: "acme");
+        status.Should().Be(HttpStatusCode.Forbidden);
+        body.Should().NotContain("acme");
+
+        (await SendAsync(app, "/handled?become=acme", tenant: "acme")).Should().Be((HttpStatusCode.OK, "acme page filter"));
+    }
+
     private static void ByHeaderForMembers(ITenantBuilder<string> tenant) => tenant
         .ResolveFromHeader("X-Tenant-Id")
         .ValidateTenantAccess((http, t) =>
@@ -119,6 +134,13 @@ public sealed class ChangedUserTests
                 options.Filters.Add(new AuthorizeFilter(signedInByB));
             }
         });
+        builder.Services.AddRazorPages();
+
+        if (pipeline == "page-filter")
+        {
+            builder.Services.Configure<MvcOptions>(options => options.Filters.Add(new SignInPageFilter()));
+        }
+
         builder.Services.AddTenantry<string>(tenant =>
         {
             tenant.UseInMemoryStore(
@@ -164,6 +186,7 @@ public sealed class ChangedUserTests
         app.MapGet("/missing", () => Results.NotFound());
         app.MapGet("/throw", string () => throw new InvalidOperationException("Always"));
         app.MapControllers();
+        app.MapRazorPages();
 
         if (fallback)
         {
@@ -179,6 +202,20 @@ public sealed class ChangedUserTests
 
     private static ClaimsPrincipal UserOf(string tenant, string scheme) =>
         new(new ClaimsIdentity([new Claim("tenant_id", tenant)], scheme));
+
+    private sealed class SignInPageFilter : IPageFilter
+    {
+        public void OnPageHandlerSelected(PageHandlerSelectedContext context)
+        {
+        }
+
+        public void OnPageHandlerExecuting(PageHandlerExecutingContext context) =>
+            context.HttpContext.User = UserOf(context.HttpContext.Request.Query["become"]!, "page filter");
+
+        public void OnPageHandlerExecuted(PageHandlerExecutedContext context)
+        {
+        }
+    }
 
     private sealed class HeaderUser(
         IOptionsMonitor<AuthenticationSchemeOptions> options,

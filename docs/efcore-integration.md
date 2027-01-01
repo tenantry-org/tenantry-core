@@ -105,12 +105,14 @@ case, `acme` and `ACME` are one tenant to the database: each one's queries retur
 deletes can change them. Tenantry compares ids exactly, so it cannot see this.
 
 SQL Server's and MySQL's default collations ignore case, and MySQL's also ignores accents. SQL Server ignores trailing
-spaces whatever the collation. PostgreSQL compares exactly by default, but not on a `citext` column or under a
+spaces whatever the collation, and MySQL does under every `PAD SPACE` collation, `utf8mb4_bin` among them. A fixed-length
+column (`char(n)`, `nchar(n)`) ignores them on any database. PostgreSQL compares exactly by default, but not on a `citext` column or under a
 nondeterministic collation.
 
-`Guid` or `int` keys avoid the question. So does a binary collation on `TenantId` (`UseCollation`), except that
-SQL Server still ignores trailing spaces. A store that reads tenants from a table keyed by the id, under the same collation, keeps ids
-apart: the key refuses a second id the collation takes for the first. `UseInMemoryStore` refuses two `string` ids that
+`Guid` or `int` keys avoid the question. So does a binary collation on a variable-length `TenantId` (`UseCollation`),
+except that SQL Server still ignores trailing spaces. On MySQL 8, use `utf8mb4_0900_bin`, which compares them. A store
+that reads tenants from a table keyed by the id, under the same collation, keeps ids apart: the key refuses a second id
+the collation takes for the first. `UseInMemoryStore` refuses two `string` ids that
 differ only in case; other collisions (accents, trailing spaces, `ß` and `ss` under some collations) are yours to
 avoid. A store of your own over configuration or another service guarantees nothing.
 
@@ -267,8 +269,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 
 - It registers a scoped `AppDbContext` and an `IDbContextFactory<AppDbContext>`. Use it instead of `AddDbContext`,
   `AddDbContextPool` or `AddPooledDbContextFactory` ([why](#why-database-per-tenant-has-its-own-registration)).
-- A tenant's id becomes part of its connection string here. If tenants choose their own `string` ids, accept only letters,
-  digits and hyphens when one signs up: an id such as `x;Database=app_globex` would open another tenant's database. Or
+- A tenant's id becomes part of its connection string here. If tenants choose their own `string` ids, accept only ASCII
+  letters, digits and hyphens when one signs up: an id such as `x;Database=app_globex` would open another tenant's database. Or
   set the name with the provider's connection string builder, which quotes it.
 - The store that finds tenants needs a context of its own, as this one cannot be created before a tenant is found
   ([Writing a store](tenant-stores.md#writing-a-store)).
@@ -522,7 +524,8 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
 - `Reject` makes the context's first query or save throw `TenantIsolationViolationException` of kind
   `ModelConfiguration`, naming each unmarked type.
 
-Only a model with at least one tenant-owned type is checked, so a database-per-tenant context is not. Set the option
+Only a model with at least one tenant-owned type is checked, so a context with none, as many
+database-per-tenant contexts are, is not. Set the option
 for one context with `UseTenantry(o => …)`.
 
 A shared row that tenants' rows reference with a required foreign key is deleted together with every tenant's rows, as

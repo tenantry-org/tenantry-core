@@ -130,6 +130,11 @@ After a tenant's settings change, invalidate the tenant:
   of that options type.
 - Each instance of the application has its own values. [Publish the invalidation](tenant-stores.md#several-instances)
   to the others, or keep the settings in configuration that reloads.
+- `IOptionsMonitor<T>.OnChange` reports only a change of that configuration, with the ordinary value: invalidating a
+  tenant does not raise it. For something you build from a tenant's options, register an
+  [`ITenantInvalidationHandler<TKey>`](tenant-stores.md#everything-kept-for-a-tenant) that drops it, and build it again
+  on its next use. A handler registered before `AddTenantry` runs before the tenant's options are cleared, so it must not
+  read them.
 - Building a value reads the store once, blocking, since options have no asynchronous configuration. Use
   [`CacheTenants`](tenant-stores.md#caching) so that the read is usually answered from memory ([Details](#details)).
 

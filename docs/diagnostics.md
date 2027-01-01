@@ -11,6 +11,12 @@ Tenantry logs under four categories: `Tenantry.AspNetCore` (the request middlewa
 names one event; 10000 and above are left for integrations by others. An id changes only in a release whose changelog
 says so, so you can alert on them. Above all, alert on 2001, a save that tried to write another tenant's row.
 
+An attempt to write another tenant's row logs 2001 only if the entity names that tenant. Given a row's id alone, with the
+current tenant's `TenantId`, it is refused with 2003, which ordinary concurrency conflicts log too, so watch its rate.
+Event 2011 is a bug to fix in the application, which built an entity without its `TenantId`. Code that loads a row before
+it changes it, as it should, finds no other tenant's row and logs nothing: there, someone trying ids shows only as a rise
+in the application's own `404`s.
+
 | Event id | Name | Level | When |
 |----------|------|-------|------|
 | 1001 | `TenantResolved` | Debug | A request's tenant is made current. |

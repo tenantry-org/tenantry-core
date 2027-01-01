@@ -82,6 +82,7 @@ public sealed class RowsNamedByTheirForeignKeyTests : IAsyncDisposable
             () => joins.ExecuteUpdateAsync(s => s.SetProperty(j => EF.Property<int>(j, "PostsId"), id), Ct),
             () => joins.ExecuteUpdateAsync(s => s.SetProperty(j => (int)j["PostsId"], id), Ct),
             () => joins.ExecuteUpdateAsync(s => s.SetProperty(j => EF.Property<int>(j, unread.First()), id), Ct),
+            // ReSharper disable once AccessToDisposedClosure
             () => db.Posts.SelectMany(p => p.Lines).ExecuteUpdateAsync(s => s.SetProperty(l => EF.Property<int>(l, "PostId"), id), Ct),
         ];
 

@@ -55,24 +55,24 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     .AddDbContextPerTenantDatabase<AppDbContext>((sp, options) => options.UseSqlServer(), contexts => contexts.Pooled = true));
 ```
 
-### `ConfigureEfCoreIsolation<TKey>(ITenantBuilder<TKey>, Action<EfCoreIsolationOptions>)`
+### `ConfigureEfCoreIsolation<TBuilder>(TBuilder, Action<EfCoreIsolationOptions>)`
 
 Sets the EF Core isolation options, such as what happens to a write without a tenant. Optional: without it, the defaults apply, which are the strictest.
 
 ```csharp
-public static ITenantBuilder<TKey> ConfigureEfCoreIsolation<TKey>(this ITenantBuilder<TKey> builder, Action<EfCoreIsolationOptions> configure) where TKey : IEquatable<TKey>, IParsable<TKey>
+public static TBuilder ConfigureEfCoreIsolation<TBuilder>(this TBuilder builder, Action<EfCoreIsolationOptions> configure) where TBuilder : ITenantBuilder
 ```
 
 Type parameters:
 
-- `TKey`: The tenant identifier type.
+- `TBuilder`: The type of the builder, which the method returns.
 
 Parameters:
 
-- `builder` [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The tenant builder.
+- `builder` `TBuilder`: The tenant builder.
 - `configure` `Action<EfCoreIsolationOptions>`: Sets the options.
 
-Returns: [`ITenantBuilder<TKey>`](tenantry-itenantbuilder-1.md): The same `builder` for chaining.
+Returns: `TBuilder`: The same `builder` for chaining.
 
 These are the defaults for every context. A context registered with `UseTenantry(configure)` uses its own instead, so keep the defaults strict and relax them only on a context for maintenance code. The options are ordinary `IOptions<EfCoreIsolationOptions>`, so `services.Configure` also sets them.
 

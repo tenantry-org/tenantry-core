@@ -38,6 +38,13 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0002</DiagnosticId>
+    <Target>M:Microsoft.Extensions.DependencyInjection.TenantryEfCoreTenantBuilderExtensions.ConfigureEfCoreIsolation``1(Tenantry.ITenantBuilder{``0},System.Action{Tenantry.EfCore.EfCoreIsolationOptions})</Target>
+    <Left>lib/net10.0/Tenantry.EfCore.dll</Left>
+    <Right>lib/net10.0/Tenantry.EfCore.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0002</DiagnosticId>
     <Target>M:Tenantry.EfCore.EfCoreIsolationOptions.get_OnMissingTenant</Target>
     <Left>lib/net10.0/Tenantry.EfCore.dll</Left>
     <Right>lib/net10.0/Tenantry.EfCore.dll</Right>

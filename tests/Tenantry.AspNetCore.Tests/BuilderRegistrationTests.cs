@@ -95,7 +95,8 @@ public sealed class BuilderRegistrationTests
             .UseInMemoryStore([])
             .CacheTenants()
             .UseResolver<TestTenantResolver>()
-            .ValidateTenantAccess<TestValidator>());
+            .ValidateTenantAccess<TestValidator>()
+            .ValidateTenantActivity<TestActivityValidator>());
 
         services.Count(sd => sd.ServiceType == typeof(ITenantResolver)).Should().Be(9);
         services.Count(sd => sd.ServiceType == typeof(ITenantAccessValidator<Guid>)).Should().Be(4);
@@ -237,6 +238,12 @@ public sealed class BuilderRegistrationTests
     private sealed class TestValidator : ITenantAccessValidator<Guid>
     {
         public ValueTask<bool> ValidateAsync(HttpContext context, ITenantDescriptor<Guid> tenant, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(true);
+    }
+
+    private sealed class TestActivityValidator : ITenantActivityValidator<Guid>
+    {
+        public ValueTask<bool> IsActiveAsync(ITenantDescriptor<Guid> tenant, CancellationToken cancellationToken) =>
             ValueTask.FromResult(true);
     }
 

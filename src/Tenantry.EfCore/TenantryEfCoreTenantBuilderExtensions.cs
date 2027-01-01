@@ -22,7 +22,7 @@ public static class TenantryEfCoreTenantBuilderExtensions
     /// Sets the EF Core isolation options, such as what happens to a write without a tenant. Optional: without it,
     /// the defaults apply, which are the strictest.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="configure">Sets the options.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -39,10 +39,10 @@ public static class TenantryEfCoreTenantBuilderExtensions
     ///     .ConfigureEfCoreIsolation(options =&gt; options.OnMissingTenant = MissingTenantBehavior.Warn));
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> ConfigureEfCoreIsolation<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ConfigureEfCoreIsolation<TBuilder>(
+        this TBuilder builder,
         Action<EfCoreIsolationOptions> configure)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);

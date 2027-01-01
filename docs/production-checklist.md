@@ -60,7 +60,8 @@ What to check before an application that uses Tenantry serves real tenants. Each
       `UseTenantry()` once and see it fail.
 - [ ] The build treats Tenantry's warnings as errors:
       `<WarningsAsErrors>TNY1001;TNY1002;TNY1004;TNY2001</WarningsAsErrors>` ([Analyzers](analyzers.md)).
-- [ ] Event 2001, a refused write to another tenant's row, raises an alert ([Diagnostics](diagnostics.md#logs)).
+- [ ] Event 2001, a refused write to another tenant's row, raises an alert, and a rise in event 2003 or in `404`s is
+      noticed ([Diagnostics](diagnostics.md#logs) says which attempt logs which).
 - [ ] Log entries and traces carry the tenant's id ([Diagnostics](diagnostics.md)).
 
 ## With a database per tenant

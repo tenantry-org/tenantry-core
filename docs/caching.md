@@ -66,8 +66,10 @@ public sealed class ExchangeRates(SharedHybridCache cache)
 ```
 
 It works with or without a current tenant. Its keys and tags never name a tenant's entry, and `*` means every shared
-entry. Its factory always runs with no current tenant, on the thread pool, whoever calls. A query through a tenant's
-`DbContext` there fails, as it does outside a tenant, rather than caching one tenant's rows for every tenant.
+entry. Its factory always runs with no current tenant, on the thread pool, whoever calls, so it cannot cache one tenant's
+rows for every tenant. Do not query tenant-owned entities there: with a shared database such a query returns no rows, and
+that empty result is then cached for every tenant. With a database per tenant, it throws. Use `HybridCache` for a
+tenant's data.
 
 ### IDistributedCache
 
@@ -91,6 +93,13 @@ public sealed class DraftStore(ITenantDistributedCache cache)
 Tenantry does not isolate `IMemoryCache`: a tenant's data cached there under a key without the tenant is read by every
 tenant. Use `HybridCache`, which `IsolateCaches()` isolates, or put the tenant id in the key.
 
+### Session state
+
+`HttpContext.Session` belongs to the browser's session cookie, not to a tenant, and Tenantry does not isolate it. When a
+header, a route value or a claim names the tenant, a user who moves to another tenant keeps the same session. With a host
+per tenant, a browser does not send the cookie to another tenant's host, unless you set the cookie's domain, but its user
+can. So put the tenant id in the key of any value that belongs to a tenant, and never keep a role or permission there.
+
 ### Fragments in Razor views and Blazor
 
 MVC's `<cache>` and `<distributed-cache>` tag helpers make their own keys, without the tenant. Put it in `vary-by` on
@@ -104,7 +113,9 @@ each one, or a tenant is shown what was rendered for another:
 ```
 
 Blazor's `CacheView` (.NET 11) keeps its fragments in the application's `HybridCache` when there is one. Register
-`AddHybridCache()` and `IsolateCaches()`, and they are kept per tenant. Otherwise put the tenant id in its `CacheKey`.
+`AddHybridCache()` and `IsolateCaches()`, and they are kept per tenant. On a page that is also shown without a tenant, turn
+the cache off there, `<CacheView Enabled="@tenant.HasTenant">`, as the isolated cache throws with no current tenant.
+Without `IsolateCaches()`, put the tenant id in its `CacheKey`.
 
 ## Output caching
 

@@ -202,6 +202,10 @@ To avoid it, include `TenantId` in the join entity's foreign key to an end
 compares that column. Or mark the join entity with `IsSharedAcrossTenants()`, and read and bulk-write its rows only
 through the navigations.
 
+The filter reads the end as it is now, in a query of history too. On SQL Server temporal tables, a `TemporalAsOf` query
+that includes the relationship returns none of the join rows of an end deleted since, without an error. With `TenantId` in
+the join entity's foreign key it returns them.
+
 There is one relationship the filter cannot cover: when a query filter of yours on every tenant-owned end reads other
 entities, such as `project => project.Members.Any(…)`. It could read the join rows again, so the join entity then has no
 filter, and `TenantModel.FindUnisolatedEntityTypes` and `OnUnmarkedEntityType` report it.

@@ -68,6 +68,9 @@ provider built without a host, the client fails when it is created.
   service that redirects to another passes the tenant id on. If a service you call may redirect where the id should
   not go, turn redirects off for the client
   (`ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })`).
+- The client's primary handler keeps the cookies a service sets and sends them with every later request, whichever tenant
+  it is for. If a service you call sets cookies, turn them off for the client, in the same call, since a second one
+  replaces the handler: `new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false }`.
 - Tenant ids must be printable ASCII with no leading or trailing space (a GUID, number or slug), and the key type must
   read the id back from the text it is formatted as ([The tenant key](core-concepts.md#the-tenant-key-tkey)). Sending
   any other id throws `InvalidOperationException`.

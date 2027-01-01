@@ -10,6 +10,20 @@
   </Suppression>
   <Suppression>
     <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Tenantry.ITenantBuilder.UseStore``1</Target>
+    <Left>lib/net10.0/Tenantry.Core.dll</Left>
+    <Right>lib/net10.0/Tenantry.Core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
+    <Target>M:Tenantry.ITenantBuilder.ValidateTenantActivity``1</Target>
+    <Left>lib/net10.0/Tenantry.Core.dll</Left>
+    <Right>lib/net10.0/Tenantry.Core.dll</Right>
+    <IsBaselineSuppression>true</IsBaselineSuppression>
+  </Suppression>
+  <Suppression>
+    <DiagnosticId>CP0006</DiagnosticId>
     <Target>M:Tenantry.ITenantBuilder`1.ValidateTenantActivity``1</Target>
     <Left>lib/net10.0/Tenantry.Core.dll</Left>
     <Right>lib/net10.0/Tenantry.Core.dll</Right>
