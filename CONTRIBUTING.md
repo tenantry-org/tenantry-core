@@ -128,8 +128,9 @@ Workflows on pull requests from forks run only once a maintainer approves them.
 
 ## Licence of contributions
 
-Tenantry is licensed under [Apache-2.0](LICENSE). As section 5 of that licence says, what you submit for inclusion is
-under the same terms, unless you say otherwise. Submit only work you have the right to license so.
+Tenantry is licensed under [Apache-2.0](LICENSE), and the samples, the templates' content and the documentation's examples
+under [MIT-0](samples/LICENSE). As section 5 of Apache-2.0 says, what you submit for inclusion is under the same terms,
+unless you say otherwise. Submit only work you have the right to license so.
 
 ## Commit signing
 

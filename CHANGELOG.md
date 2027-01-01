@@ -299,6 +299,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is shared and `Purchase` is tenant-owned, reads every tenant's purchases, and was not reported. Its title is now "A
   query that reads a tenant-owned entity ignores the tenant filter", and its message names the tenant-owned type the
   query reads. See [TNY1002](docs/analyzers.md#tny1002).
+- The samples, what the templates create and the documentation's examples are under MIT No Attribution (MIT-0), not
+  Apache-2.0, so copying them leaves no notice to keep.
 - The `SecureApi` sample has no code of its own: it builds the `tenantry-api` template's source files, so the
   integration tests run the code the template generates, and the docs name the template (`dotnet new tenantry-api`)
   as the starting point for an application. Outside Development it now redirects HTTP to HTTPS and sends HSTS, as the
