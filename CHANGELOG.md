@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IgnoreQueryFilters()`: the set is now limited to the current tenant's rows.
 - With SQL Server and an `int` or `long` `TenantId` that is the table's primary key, the next migration removes the
   column's identity, which was never used. SQL Server cannot do that in place, so create the table again.
-- Mark or make tenant-owned the types warning 2009 names, and configure the relationships warning 2010 names with
+- Mark as shared, or make tenant-owned, each type warning 2006 names: `OnUnmarkedEntityType` is now `Warn` by default.
+  Set it to `Allow` to go without the warning. Configure the relationships warning 2010 names with
   `OnDelete(DeleteBehavior.Restrict)`, or turn 2010 off
   ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - If you built ASP.NET Core Identity from its guide, give a user's claims, logins, roles and tokens a tenant too: the
@@ -118,6 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ITenantCircuit`, which `AddInteractiveServerComponents().AddTenantry()` registers: the tenant a Blazor Server circuit
   opened with, and `RunAsync`, which runs a component's work as that tenant.
 - `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.
+- Warning 2012, for a query of tenant-owned entities with no current tenant, which returns nothing. It is logged once for
+  each context type, and `IgnoreWarnings(TenantryWarnings.ReadWithoutTenant)` turns it off
+  ([Diagnostics](docs/diagnostics.md#logs)).
 - Warning 2009, for an entity type that belongs to a tenant's row and is not tenant-owned; warning 2010, for a shared row
   whose deletion deletes every tenant's rows that reference it; and event 2011, for an update or delete of an entity with
   no `TenantId`, whose message now says that the application built it ([Diagnostics](docs/diagnostics.md#logs)).
@@ -230,6 +234,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `EfCoreIsolationOptions.OnUnmarkedEntityType` is `Warn` by default, so `UseTenantry()` names the entity types that are
+  neither tenant-owned nor marked as shared
+  ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - The builder methods that do not use the key type (`ResolveFrom…`, `UseResolver(…)`, `RequireTenantByDefault`,
   `ValidateTenantAccessByClaim`, `IsolateOutputCache`, `IsolateCaches`, `CacheTenants`, `IgnoreWarnings`) return the
   builder as the type it was called on, so they also chain after `UseResolver<T>()` and the other methods that lose the
@@ -301,6 +308,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new entity with a `string` tenant id whose `TenantId` is part of a key, as in the foreign keys the EF Core guide shows,
+  can be added without setting it: `TenantEntity<string>` starts it as an empty string, not `null`.
+- Deleting an entity built with another tenant's id no longer deletes that row's owned and many-to-many join rows when
+  `ChangeTracker.CascadeDeleteTiming` is `OnSaveChanges` and the save runs without a transaction.
+- `ExecuteUpdate` refuses to set the foreign key by which an owned row or a many-to-many join row belongs to a tenant-owned
+  row, which could move it to another tenant's, and a `TenantId` in a nested projection of a `LeftJoin` or `RightJoin`.
+- A pooled context from `AddDbContextPerTenantDatabase` on which code set another connection string or connection, and ran
+  no command, no longer leaves it for the next one to lease that context: it could be another tenant's database.
+- With only `GetConnectionStringAsync`, an injected context from `AddDbContextPerTenantDatabase` works with Npgsql's
+  `MapEnum`, `UseNodaTime` and `ConfigureDataSource`.
+- TNY1001 also reports a type keyed by `TenantId` and another property with `[PrimaryKey]`, and one whose key is named `ID`
+  or `<Type>ID`.
+- `dotnet new tenantry-api --tests` and `tenantry-worker --tests` create projects that build when the name is not a C#
+  namespace, such as `my-shop`.
 - `AddDbContextPerTenantDatabase` works with what an EF Core provider builds from the connection string. Npgsql's
   `MapEnum`, `UseNodaTime` and `ConfigureDataSource` threw on the first query.
 - An entity whose primary key is its `TenantId` can be inserted without setting it. EF Core generated a value, which

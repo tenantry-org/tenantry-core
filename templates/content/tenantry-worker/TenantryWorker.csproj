@@ -9,10 +9,10 @@
   <!--#if (tests) -->
   <ItemGroup>
     <!-- The tests are a project of their own, in a folder of this one -->
-    <Compile Remove="TenantryWorker.Tests/**" />
-    <Content Remove="TenantryWorker.Tests/**" />
-    <None Remove="TenantryWorker.Tests/**" />
-    <EmbeddedResource Remove="TenantryWorker.Tests/**" />
+    <Compile Remove="TENANTRY_PROJECT_NAME.Tests/**" />
+    <Content Remove="TENANTRY_PROJECT_NAME.Tests/**" />
+    <None Remove="TENANTRY_PROJECT_NAME.Tests/**" />
+    <EmbeddedResource Remove="TENANTRY_PROJECT_NAME.Tests/**" />
   </ItemGroup>
   <!--#endif -->
 

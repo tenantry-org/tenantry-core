@@ -66,14 +66,17 @@ Tenant descriptors and registries:
 
 - A tenant descriptor (a type that implements `ITenantDescriptor<TKey>`) is not reported.
 - A type whose key is, or may be, its `TenantId`, as a tenant registry's is, is not reported. That is one with no
-  other key by EF Core's conventions (an `Id` or `<Type>Id` property, a `[Key]`, or a `[PrimaryKey]` without
-  `TenantId`).
-- A registry with a key of its own and a `TenantId` column, in a context with tenant-owned types, is reported. Mark it
-  `[SharedAcrossTenants]`.
+  other key by EF Core's conventions (an `Id` or `<Type>Id` property, a `[Key]`, or a `[PrimaryKey]` that names another
+  property).
+- A registry with a key of its own and a `TenantId` column, in a context with tenant-owned types, is reported, and so is
+  one keyed by `TenantId` and another property, such as a table of each tenant's members or domains. Mark it
+  `[SharedAcrossTenants]`, as it is read before there is a tenant.
 
-It does not see a type mapped only in an `IEntityTypeConfiguration<T>`, or reached only through a navigation. A
-marker called only through a delegate is not seen either, so mark those types `[SharedAcrossTenants]`
-([what it counts](#what-tny1001-counts-as-mapped-and-marked)).
+It does not see a type mapped only in an `IEntityTypeConfiguration<T>`, or reached only through a navigation, or a key
+set with `HasKey`. A marker called only through a delegate is not seen either, so mark those types
+`[SharedAcrossTenants]` ([what it counts](#what-tny1001-counts-as-mapped-and-marked)). At run time, Tenantry checks the
+model EF Core built and names every type that is neither tenant-owned nor marked
+([`OnUnmarkedEntityType`](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 
 ## TNY1002
 

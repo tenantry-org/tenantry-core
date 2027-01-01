@@ -199,7 +199,7 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     }));
 ```
 
-A third option, `OnUnmarkedEntityType`, is off by default: see
+A third option, `OnUnmarkedEntityType`, reports the entity types that are neither tenant-owned nor marked as shared: see
 [Entity types that are not tenant-owned](#entity-types-that-are-not-tenant-owned).
 
 `OnSaveWithoutTransaction` applies to an all-or-nothing save when `Database.AutoTransactionBehavior` is `Never`.
@@ -287,7 +287,9 @@ builder.Services.AddTenantry<string>(tenant => tenant
 - Creating a context with no current tenant throws `TenantNotResolvedException` (for `dotnet ef`, see
   [Migrations](#migrations)).
 - With only `GetConnectionStringAsync`, the scoped context can still be injected, but only asynchronous calls
-  (`ToListAsync`, `SaveChangesAsync`) work on it.
+  (`ToListAsync`, `SaveChangesAsync`) work on it. With Npgsql's `MapEnum`, `UseNodaTime` or `ConfigureDataSource`, it
+  cannot create a missing database: call `EnsureCreatedAsync` or `MigrateAsync` on a context from
+  `CreateDbContextAsync`.
 
 Like `UseResolver<T>()`, it returns the builder without its key type ([Registration](core-concepts.md#registration)).
 Its [API reference](api/microsoft-extensions-dependencyinjection-tenantryefcoretenantbuilderextensions.md) says what
@@ -423,7 +425,7 @@ tenant.
 |-----------|-----------|-----------|
 | LINQ queries | Yes | Limited to the current tenant; with no tenant they match nothing. |
 | `SaveChanges` insert, update, delete | Yes | Inserts are stamped; updates and deletes must belong to the current tenant, checked in memory and in the SQL `WHERE` clause. Without a tenant, `OnMissingTenant` applies. |
-| `ExecuteUpdate`, `ExecuteDelete` | Yes | Limited to the current tenant's rows; with no tenant they affect nothing. An `ExecuteUpdate` that sets `TenantId` throws ([Details](#executeupdate-and-executedelete)). |
+| `ExecuteUpdate`, `ExecuteDelete` | Yes | Limited to the current tenant's rows; with no tenant they affect nothing. An `ExecuteUpdate` that sets `TenantId`, or the foreign key of an owned or many-to-many join row to its tenant-owned row, throws ([Details](#executeupdate-and-executedelete)). |
 | Many-to-many join rows | Yes | Limited to the current tenant's, in a query of the join entity's own set and in `ExecuteUpdate` and `ExecuteDelete` on it too. A save that adds, changes or deletes one confirms each tenant-owned end it names ([Many-to-many relationships](efcore-advanced.md#many-to-many-relationships)). |
 | Foreign keys to another tenant's row | No | A save checks the rows it writes, not the rows they reference. Include `TenantId` in the foreign key, so that the database refuses one ([below](#references-between-tenant-owned-rows)). |
 | `HasData` | Refused without a `TenantId` | A migration inserts the rows without `SaveChanges`, so nothing stamps them ([Migrations](#migrations)). |
@@ -477,8 +479,9 @@ tenant. Queries read all its rows, and saves write them without a tenant check. 
 a product catalogue or the tenant registry. The one exception is Tenantry.Pro's mixed mode, where a `Shared` tenant's
 context with an unmarked type is refused ([Mixed mode](https://tenantry.dev/docs/pro/mixed-mode#shared-tenants)).
 
-To catch a type left without `ITenantEntity<TKey>` by mistake, mark the shared types, with the attribute or in
-`OnModelCreating`. Then set `OnUnmarkedEntityType` so that `UseTenantry()` checks the rest:
+To catch a type left without `ITenantEntity<TKey>` by mistake, `UseTenantry()` logs a warning that names each type
+neither tenant-owned nor marked as shared. Mark the shared types, with the attribute or in `OnModelCreating`. Then, once
+every type is one or the other, have it refuse the next one that is not:
 
 ```csharp
 using Tenantry;
@@ -512,10 +515,10 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     .ConfigureEfCoreIsolation(options => options.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject));
 ```
 
-- `Allow`, the default, reports only an unmarked type with a required foreign key to a tenant-owned one, such as an
+- `Warn`, the default, logs warning 2006 and uses the model ([Diagnostics](diagnostics.md#logs) says how often).
+- `Allow` reports only an unmarked type with a required foreign key to a tenant-owned one, such as an
   `InvoiceLine` of a tenant-owned `Invoice`: every tenant reads its rows, so it most likely should be tenant-owned
   (warning 2009).
-- `Warn` logs warning 2006 and uses the model ([Diagnostics](diagnostics.md#logs) says how often).
 - `Reject` makes the context's first query or save throw `TenantIsolationViolationException` of kind
   `ModelConfiguration`, naming each unmarked type.
 
@@ -612,7 +615,9 @@ no tenant can have the default id.
 
 ### ExecuteUpdate and ExecuteDelete
 
-An `ExecuteUpdate` that sets `TenantId`, or has a setter Tenantry cannot resolve, throws when the query is compiled.
+An `ExecuteUpdate` that sets `TenantId`, or has a setter Tenantry cannot resolve, throws when the query is compiled. So
+does one that sets the foreign key by which an owned row or a many-to-many join row belongs to a tenant-owned row, as
+Tenantry cannot check whose row the new value names. `SaveChanges` checks it, so load those rows and save them.
 [`UseTenantry`](api/microsoft-entityframeworkcore-tenantrydbcontextoptionsbuilderextensions.md) says which setters the
 guard resolves, and what it misses.
 

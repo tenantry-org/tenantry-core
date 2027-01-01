@@ -31,8 +31,7 @@ public sealed class UnmarkedEntityTypeTests : IDisposable
         _tenant.As("globex");
 
         (await db.Set<Invoice>().CountAsync(ct)).Should().Be(1);
-        new EfCoreIsolationOptions().OnUnmarkedEntityType.Should().Be(UnmarkedEntityTypeBehavior.Allow);
-        default(UnmarkedEntityTypeBehavior).Should().Be(UnmarkedEntityTypeBehavior.Allow);
+        new EfCoreIsolationOptions().OnUnmarkedEntityType.Should().Be(UnmarkedEntityTypeBehavior.Warn);
     }
 
     [Fact]
@@ -136,11 +135,8 @@ public sealed class UnmarkedEntityTypeTests : IDisposable
         await RunEachAsync(allowed, rejected);
     }
 
-    [Theory]
-    [InlineData(UnmarkedEntityTypeBehavior.Reject)]
-    [InlineData(UnmarkedEntityTypeBehavior.Warn)]
-    public async Task OptionsThatGetTheirServicesAfterUseTenantry_WorkUnderAllow_AndRefuseAnApplicationThatChecks(
-        UnmarkedEntityTypeBehavior checking)
+    [Fact]
+    public async Task OptionsThatGetTheirServicesAfterUseTenantry_WorkByDefault_AndRefuseAnApplicationThatRejects()
     {
         // UseTenantry() runs before the options have the application's services, so it reads neither application's
         // options, and the two contexts share EF Core's caches.
@@ -162,7 +158,7 @@ public sealed class UnmarkedEntityTypeTests : IDisposable
 
         // The same query and compiled query come from EF Core's cache, compiled for the allowed context: their
         // commands are refused.
-        await using UnmarkedContext refused = new(Options(new EfCoreIsolationOptions { OnUnmarkedEntityType = checking }));
+        await using UnmarkedContext refused = new(Options(Reject));
         await refused.Awaiting(context => context.Set<Invoice>().CountAsync(ct))
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*UseApplicationServiceProvider before UseTenantry()*");
         await refused.Awaiting(countInvoices)

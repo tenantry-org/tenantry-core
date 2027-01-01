@@ -129,6 +129,37 @@ public sealed class TenantEntityTests
             """);
 
     [Fact]
+    public Task ATypeWithAKeyOfItsOwn_IsReported_HoweverEfCoreFindsIt() =>
+        Verify.AnalyzerAsync<TenantIdWithoutTenantEntityAnalyzer>(Usings + """
+            [PrimaryKey(nameof(TenantId), nameof(Sku))]
+            public class Stock
+            {
+                public Guid TenantId { get; set; }
+                public string Sku { get; set; } = "";
+            }
+
+            public class Upper
+            {
+                public int ID { get; set; }
+                public Guid TenantId { get; set; }
+            }
+
+            public class Parcel
+            {
+                public int ParcelID { get; set; }
+                public Guid TenantId { get; set; }
+            }
+
+            public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+            {
+                public DbSet<Invoice> Invoices => Set<Invoice>();
+                public DbSet<Stock> {|TNY1001:Stock|} => Set<Stock>();
+                public DbSet<Upper> {|TNY1001:Uppers|} => Set<Upper>();
+                public DbSet<Parcel> {|TNY1001:Parcels|} => Set<Parcel>();
+            }
+            """);
+
+    [Fact]
     public Task TenantOwnedTypesAttributesDescriptorsAndRegistries_AreNotReported() =>
         Verify.AnalyzerAsync<TenantIdWithoutTenantEntityAnalyzer>(Usings + """
             public class Line : ITenantEntity<Guid>

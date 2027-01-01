@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -40,7 +41,7 @@ internal sealed class TenantDatabaseContexts<
         // The guard goes first, so a context used under the wrong tenant is rejected before any other interceptor
         // acts on it (for example, stamping pending inserts with the current tenant). Tenantry's own interceptors come
         // next, so the application's, such as an audit log, see new entities already stamped.
-        builder.AddInterceptors(new TenantDatabaseGuard<TKey>(_tenantContext, _connectionStrings));
+        builder.AddInterceptors(new TenantDatabaseGuard<TKey>(_tenantContext, _connectionStrings, ConnectionTo));
         builder.UseTenantry();
 
         // What services.ConfigureDbContext<TContext>() and AddDbContext-based libraries registered, then the callback, in
@@ -99,7 +100,20 @@ internal sealed class TenantDatabaseContexts<
         // connection (TenantDatabaseGuard), so a scoped context can be injected; only asynchronous calls work on it.
         var connectionString = _connectionStrings.CanGetSynchronously ? _connectionStrings.Get(tenant) : null;
         var database = DatabaseFor(connectionString);
-        return Connect(database.Pool?.CreateDbContext() ?? New(services, database.Options), tenant, connectionString);
+
+        if (database.Pool is not { } pool)
+        {
+            return Connect(New(services, database.Options), tenant, connectionString);
+        }
+
+        var context = pool.CreateDbContext();
+
+        while (WasReconnected(context, connectionString))
+        {
+            context = pool.CreateDbContext();
+        }
+
+        return Connect(context, tenant, connectionString);
     }
 
     /// <inheritdoc cref="Create"/>
@@ -108,10 +122,49 @@ internal sealed class TenantDatabaseContexts<
         var tenant = CurrentTenant();
         var connectionString = await _connectionStrings.GetAsync(tenant, cancellationToken).ConfigureAwait(false);
         var database = DatabaseFor(connectionString);
-        var context = database.Pool is null
-            ? New(services, database.Options)
-            : await database.Pool.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        if (database.Pool is not { } pool)
+        {
+            return Connect(New(services, database.Options), tenant, connectionString);
+        }
+
+        var context = await pool.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        while (WasReconnected(context, connectionString))
+        {
+            context = await pool.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return Connect(context, tenant, connectionString);
+    }
+
+    // Whether code that leased this pooled context before set another connection or connection string on it, which EF Core
+    // keeps for the next lease. Such a context may be connected to another tenant's database, and setting the string again
+    // would not bring back the data source a provider made from its options. It is let go, not disposed: disposing it
+    // would return it to the pool. Its connection is closed, as the previous lease ended. Without a connection string,
+    // Connect clears the connection of every lease.
+    private static bool WasReconnected(TContext context, string? connectionString) =>
+        connectionString is not null &&
+        TenantDatabaseLeases.TryGet(context, out var previous) &&
+        !(ReferenceEquals(context.Database.GetDbConnection(), previous.Connection) &&
+          string.Equals(context.Database.GetConnectionString(), previous.ConnectionString, StringComparison.Ordinal));
+
+    // A connection to the database, made as the provider makes one from the options with that connection string. Npgsql's
+    // has the data source MapEnum, UseNodaTime and ConfigureDataSource need, which a context whose string was set
+    // afterwards does not. A plain DbContext makes it, as it needs only the options, and not the application's constructor.
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The constructor of this type carries the annotation.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The constructor of this type carries the annotation.")]
+    private DbConnection ConnectionTo(string connectionString)
+    {
+        DbContextOptionsBuilder<DbContext> builder = new();
+
+        foreach (var extension in _databases.Get(connectionString).Options.Extensions)
+        {
+            ((IDbContextOptionsBuilderInfrastructure)builder).AddOrUpdateExtension(extension);
+        }
+
+        // Not disposed, which would dispose the connection: the context it is given to owns it.
+        return new DbContext(builder.Options).Database.GetDbConnection();
     }
 
     // The application service provider is not part of EF Core's internal service provider key, so this reuses the
@@ -131,9 +184,11 @@ internal sealed class TenantDatabaseContexts<
     {
         try
         {
-            // The options have the string otherwise. Pooled, such a context may keep the one its previous lease read.
+            // The options have the string otherwise. Pooled, such a context may keep the connection its previous lease was
+            // given.
             if (connectionString is null)
             {
+                context.Database.SetDbConnection(null);
                 context.Database.SetConnectionString(null);
             }
 

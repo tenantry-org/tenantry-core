@@ -51,7 +51,8 @@ public static class TenantryDbContextOptionsBuilderExtensions
     /// (<c>dotnet ef dbcontext optimize</c>) is not supported: EF Core compiles no model with query filters.
     /// </para>
     /// <para>
-    /// An <c>ExecuteUpdate</c> that sets <c>TenantId</c> throws <see cref="TenantIsolationViolationException"/> of kind
+    /// An <c>ExecuteUpdate</c> that sets <c>TenantId</c>, or the foreign key by which an owned row or a many-to-many join
+    /// row belongs to a tenant-owned row, throws <see cref="TenantIsolationViolationException"/> of kind
     /// <see cref="TenantIsolationViolationKind.BulkUpdate"/> when EF Core compiles the query. The guard follows each
     /// setter through member access and <c>EF.Property</c>, casts, and <c>Select</c>, <c>Join</c> and
     /// <c>SelectMany</c> projections. It fails closed: a setter it cannot resolve throws too, such as one through

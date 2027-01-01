@@ -84,4 +84,13 @@ internal static partial class TenantIsolationLog
         "instead of loading it",
         EventName = "ChangeWithoutTenantId")]
     public static partial void ChangeWithoutTenantId(ILogger logger, string state, string entityType, string tenantId);
+
+    [LoggerMessage(2012, LogLevel.Warning,
+        "'{Context}' queried tenant-owned entities with no current tenant, so the query matched no rows. In a background " +
+        "job or a message handler, run the work in a tenant's scope (ITenantScopeFactory); on a request, check that " +
+        "app.UseTenantry() runs before this code and that the endpoint requires a tenant. To read every tenant's rows, " +
+        "use IgnoreQueryFilters(). If this is meant, ignore this warning with " +
+        "IgnoreWarnings(TenantryWarnings.ReadWithoutTenant). Logged once for each context type",
+        EventName = "ReadWithoutTenant")]
+    public static partial void ReadWithoutTenant(ILogger logger, string context);
 }

@@ -105,13 +105,14 @@ internal static class TenantModelCheck
 
     /// <summary>
     /// Throws when <c>UseTenantry()</c> ran before the options had the application's services, and the application
-    /// sets <see cref="EfCoreIsolationOptions.OnUnmarkedEntityType"/> to anything but <c>Allow</c>.
+    /// sets <see cref="EfCoreIsolationOptions.OnUnmarkedEntityType"/> to <c>Reject</c>.
     /// </summary>
     /// <remarks>
     /// Such a context could not make the option part of EF Core's cache key (<see cref="TenantryOptionsExtension"/>),
     /// so it shares EF Core's compiled queries with contexts that allow every model, and a query one of them compiled
     /// would run here without the check. It is refused instead, on its first query, save or command
-    /// (<see cref="UncapturedIsolationGuard"/>), whether or not its model has entity types to check.
+    /// (<see cref="UncapturedIsolationGuard"/>), whether or not its model has entity types to check. Under <c>Warn</c>,
+    /// the default, it is used: it logs the warning when it compiles a query or saves.
     /// </remarks>
     public static void ThrowIfUncaptured(DbContext context)
     {
@@ -122,12 +123,12 @@ internal static class TenantModelCheck
 
         var behavior = ApplicationServices.Isolation(context, ApplicationServices.Find(context)).OnUnmarkedEntityType;
 
-        if (behavior != UnmarkedEntityTypeBehavior.Allow)
+        if (behavior is not (UnmarkedEntityTypeBehavior.Allow or UnmarkedEntityTypeBehavior.Warn))
         {
             throw new InvalidOperationException(
                 $"'{context.GetType().Name}' follows EfCoreIsolationOptions.OnUnmarkedEntityType = {behavior}, but " +
                 "UseTenantry() was called before its options had the application's services, so it would share " +
-                "compiled queries with contexts that do not check the model. Call UseApplicationServiceProvider " +
+                "compiled queries with contexts that do not refuse the model. Call UseApplicationServiceProvider " +
                 "before UseTenantry(), or set the option for the context with UseTenantry(o => o.OnUnmarkedEntityType = …).");
         }
     }
@@ -434,6 +435,15 @@ internal static class TenantEntityTypes
             : entityType.GetForeignKeys().Where(foreignKey =>
                 foreignKey.GetReferencingSkipNavigations().Any() &&
                 IsTenantEntity(foreignKey.PrincipalEntityType.ClrType));
+
+    /// <summary>
+    /// The foreign keys that say which tenant-owned row a row of <paramref name="entityType"/> belongs to: those of a
+    /// many-to-many join row to its tenant-owned ends, and that of an owned row under a tenant-owned owner.
+    /// </summary>
+    public static IEnumerable<IReadOnlyForeignKey> ForeignKeysThatNameTheTenantsRow(IReadOnlyEntityType entityType, Type keyType) =>
+        entityType.FindOwnership() is { } ownership && KeyTypes(RootOwner(entityType).ClrType).Contains(keyType)
+            ? [ownership]
+            : TenantOwnedJoinEnds(entityType, keyType);
 
     /// <summary>
     /// Whether each row of <paramref name="entityType"/>, which is not tenant-owned, names a tenant-owned row: a required

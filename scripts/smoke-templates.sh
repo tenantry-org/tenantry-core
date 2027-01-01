@@ -9,7 +9,8 @@
 # processes acme's and globex's first orders, drops the messages for an unknown and a suspended tenant, logs the one
 # that fails, and keeps running. Each creates its database with its migration, which EF Core refuses to apply when the
 # template's model has changed without a new one. It also checks that --TenantryVersion sets the version of every
-# Tenantry reference, and that --tests adds an isolation test that passes, and fails without UseTenantry().
+# Tenantry reference, and that --tests adds an isolation test that passes, and fails without UseTenantry(), in a project
+# whose name, as many are, is not a C# namespace.
 # The integration tests test the API template's code itself: the SecureApi sample compiles the template's source files.
 # Usage, after dotnet pack of src/ and templates/ (build-test.yml's Pack step):
 #
@@ -218,8 +219,8 @@ for template in tenantry-api tenantry-worker; do
   fi
 
   tested="$work/$template-tests"
-  dotnet new "$template" -n Smoke -o "$tested" --tests --debug:custom-hive "$hive" >/dev/null
-  cd "$tested/Smoke.Tests"
+  dotnet new "$template" -n smoke-tests -o "$tested" --tests --debug:custom-hive "$hive" >/dev/null
+  cd "$tested/smoke-tests.Tests"
   if ! dotnet test > "$log" 2>&1; then
     echo "FAIL $template (its isolation test does not pass)" >&2
     show_log

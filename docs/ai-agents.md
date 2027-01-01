@@ -200,8 +200,8 @@ cross tenants.
 - An entity with a `TenantId` property that does not implement `ITenantEntity<TKey>` is not tenant-owned: every
   tenant reads and writes all its rows. Implement `ITenantEntity<TKey>` (or derive from `TenantEntity<TKey>`).
 - An entity type that implements nothing is shared by every tenant, by design, for reference data. Make it tenant-owned
-  if its rows belong to one tenant, rather than adding filters or `TenantId` checks of your own. To have the model list
-  every shared type, mark them `[SharedAcrossTenants]` and set `OnUnmarkedEntityType`
+  if its rows belong to one tenant, rather than adding filters or `TenantId` checks of your own. Mark each type
+  that is shared `[SharedAcrossTenants]`, as warning 2006 names every other one, and set `OnUnmarkedEntityType = Reject`
   ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - A context registered without `UseTenantry()` isolates nothing: every tenant reads and writes all its tenant-owned
   rows, and nothing fails at run time. Call `UseTenantry()` in the options of every registration of a context with

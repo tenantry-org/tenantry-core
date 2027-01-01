@@ -423,6 +423,44 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         RowsIn("acme").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("SetConnectionString")]
+    [InlineData("SetDbConnection")]
+    public async Task ContextsLeasedAfterOneWhoseConnectionTheAppReplaced_UseTheirOwnTenantsDatabase(string replacedBy)
+    {
+        // EF Core keeps the connection for the next lease of a pooled context. The lease that replaced it runs no command, so
+        // nothing else refuses it.
+        await using var services = Build();
+        var contexts = services.GetRequiredService<IDbContextFactory<PooledNotesContext>>();
+
+        using (services.GetRequiredService<ITenantContextSetter<string>>().MakeCurrent(Acme))
+        {
+            await using (var db = contexts.CreateDbContext())
+            {
+                if (replacedBy == "SetConnectionString")
+                {
+                    db.Database.SetConnectionString(_databases["globex"].ConnectionString);
+                }
+                else
+                {
+                    db.Database.SetDbConnection(new SqliteConnection(_databases["globex"].ConnectionString), contextOwnsConnection: true);
+                }
+            }
+
+            foreach (var asynchronously in new[] { true, false, true })
+            {
+                await using var db = asynchronously
+                    ? await contexts.CreateDbContextAsync(TestContext.Current.CancellationToken)
+                    : contexts.CreateDbContext();
+                db.Notes.Add(new PooledNote { Text = "acme's" });
+                await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            }
+        }
+
+        RowsIn("globex").Should().BeEmpty();
+        RowsIn("acme").Should().Equal("acme:acme's", "acme:acme's", "acme:acme's");
+    }
+
     [Fact]
     public async Task ContextNotConnectedForItsCurrentLease_RefusesToOpenAConnection()
     {

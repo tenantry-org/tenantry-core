@@ -20,6 +20,16 @@ public const int OrdinaryOptionsReadAsTenant = 2008
 
 Returns: `int`
 
+### `ReadWithoutTenant`
+
+Event 2012, from Tenantry.EfCore: a query of tenant-owned entities ran with no current tenant, so it returned nothing.
+
+```csharp
+public const int ReadWithoutTenant = 2012
+```
+
+Returns: `int`
+
 ### `SharedRowCascade`
 
 Event 2010, from Tenantry.EfCore: deleting a row of an entity type every tenant shares also deletes the tenants' rows that reference it, which is EF Core's default for a required relationship.

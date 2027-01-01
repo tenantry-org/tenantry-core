@@ -28,7 +28,8 @@ Mark an entity when each of its rows belongs to one tenant. Leave it unmarked wh
 | Join entities with a key or columns of their own between tenant-owned types | Membership rows that say which tenants a user belongs to |
 
 The most common gap is an unmarked child: `db.Orders` is filtered, and `db.OrderLines` still returns every tenant's
-lines. Mark children too, and mark the shared types as shared, so that Tenantry can refuse a type nobody decided about
+lines. Mark children too, and mark the shared types as shared: Tenantry logs a warning that names every type that is
+neither, and can refuse the model instead
 ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 
 Use the type of your existing owner id as the tenant key: `Guid`, `int`, `long` or `string`. Your table of customers

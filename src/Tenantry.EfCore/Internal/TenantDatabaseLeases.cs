@@ -38,9 +38,8 @@ internal static class TenantDatabaseLeases
         Connections.AddOrUpdate(connection, context);
     }
 
-    /// <summary>Records the connection string read for a lease that was pending.</summary>
-    public static void Connected(DbContext context, Lease lease) =>
-        Leases.AddOrUpdate(context, lease with { ConnectionString = context.Database.GetConnectionString(), PendingTenant = null });
+    /// <summary>Records the connection made for a lease that was pending, once its connection string is read.</summary>
+    public static void Connected(DbContext context, Lease lease) => Record(context, lease.Number, lease.TenantId);
 
     public static bool TryGet(DbContext context, out Lease lease) => Leases.TryGetValue(context, out lease!);
 
@@ -65,7 +64,8 @@ internal static class TenantDatabaseLeases
 /// </remarks>
 internal sealed class TenantDatabaseGuard<TKey>(
     ITenantContext<TKey> tenantContext,
-    ITenantConnectionStringProvider<TKey> connectionStrings)
+    ITenantConnectionStringProvider<TKey> connectionStrings,
+    Func<string, DbConnection> connectionTo)
     : TenantContextGuard
     where TKey : IEquatable<TKey>, IParsable<TKey>
 {
@@ -100,7 +100,17 @@ internal sealed class TenantDatabaseGuard<TKey>(
         if (context is not null && TenantDatabaseLeases.TryGet(context, out var lease) && lease.PendingTenant is ITenantDescriptor<TKey> tenant)
         {
             var connectionString = await connectionStrings.GetAsync(tenant, cancellationToken).ConfigureAwait(false);
-            context.Database.SetConnectionString(connectionString);
+            var tenantConnection = connectionTo(connectionString);
+            context.Database.SetDbConnection(tenantConnection, contextOwnsConnection: true);
+
+            // A connection drops the password from its own string once it has been open, and EF Core needs it to create a
+            // database, so EF Core is given the string too. One from a data source never had it, and setting the string
+            // would replace the data source.
+            if (string.Equals(tenantConnection.ConnectionString, connectionString, StringComparison.Ordinal))
+            {
+                context.Database.SetConnectionString(connectionString);
+            }
+
             TenantDatabaseLeases.Connected(context, lease);
         }
 

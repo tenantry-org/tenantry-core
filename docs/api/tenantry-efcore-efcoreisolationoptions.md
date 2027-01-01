@@ -34,7 +34,7 @@ Value: [`SaveWithoutTransactionBehavior`](tenantry-efcore-savewithouttransaction
 
 ### `OnUnmarkedEntityType`
 
-What a context does when its model has tenant-owned entity types and also entity types that are neither tenant-owned nor marked as shared across tenants. Defaults to [`UnmarkedEntityTypeBehavior.Allow`](tenantry-efcore-unmarkedentitytypebehavior.md).
+What a context does when its model has tenant-owned entity types and also entity types that are neither tenant-owned nor marked as shared across tenants. Defaults to [`UnmarkedEntityTypeBehavior.Warn`](tenantry-efcore-unmarkedentitytypebehavior.md).
 
 ```csharp
 public UnmarkedEntityTypeBehavior OnUnmarkedEntityType { get; set; }
