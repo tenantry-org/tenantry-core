@@ -1,7 +1,15 @@
 # ASP.NET Core Identity
 
 When tenants share the database ASP.NET Core Identity keeps users in, make the user type tenant-owned and its user
-names unique within a tenant. Tenantry then keeps each tenant's users apart like any other tenant-owned entity.
+names unique within a tenant. Tenantry then keeps each tenant's users apart like any other tenant-owned entity. This page
+uses these packages, with your database's EF Core provider:
+
+```bash
+dotnet add package Tenantry.AspNetCore
+dotnet add package Tenantry.EfCore
+dotnet add package Tenantry.Options
+dotnet add package Microsoft.AspNetCore.Identity.EntityFrameworkCore
+```
 
 ## The user type and context
 
@@ -16,8 +24,15 @@ public class AppUser : IdentityUser, ITenantEntity<Guid>
     public Guid TenantId { get; set; }
 }
 
+// A user's claims, logins, roles and tokens (authenticator keys among them) belong to the tenant too.
+public class AppUserClaim : IdentityUserClaim<string>, ITenantEntity<Guid> { public Guid TenantId { get; set; } }
+public class AppUserLogin : IdentityUserLogin<string>, ITenantEntity<Guid> { public Guid TenantId { get; set; } }
+public class AppUserRole : IdentityUserRole<string>, ITenantEntity<Guid> { public Guid TenantId { get; set; } }
+public class AppUserToken : IdentityUserToken<string>, ITenantEntity<Guid> { public Guid TenantId { get; set; } }
+
 public class AppIdentityDbContext(DbContextOptions<AppIdentityDbContext> options)
-    : IdentityDbContext<AppUser>(options)
+    : IdentityDbContext<AppUser, IdentityRole, string, AppUserClaim, AppUserRole, AppUserLogin,
+        IdentityRoleClaim<string>, AppUserToken>(options)
 {
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -27,16 +42,28 @@ public class AppIdentityDbContext(DbContextOptions<AppIdentityDbContext> options
         var users = builder.Entity<AppUser>();
         users.Metadata.RemoveIndex([users.Metadata.FindProperty(nameof(AppUser.NormalizedUserName))!]);
         users.HasIndex(u => new { u.NormalizedUserName, u.TenantId }).HasDatabaseName("UserNameIndex").IsUnique();
+
+        // Roles are the same for every tenant. Deleting one that has members is refused, in any tenant.
+        builder.Entity<IdentityRole>().IsSharedAcrossTenants();
+        builder.Entity<IdentityRoleClaim<string>>().IsSharedAcrossTenants();
+        builder.Entity<AppUserRole>().HasOne<IdentityRole>().WithMany().HasForeignKey(r => r.RoleId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 ```
 
-Register the context with `UseTenantry()`, and Identity's stores as usual:
+With `IdentityDbContext<AppUser>` instead, those four types are shared. Identity's own calls start from the user, so they
+stay within the tenant, but a query of your own, such as one on `db.UserTokens`, reads every tenant's rows.
+
+Register the context with `UseTenantry()`, and Identity's stores as usual. `Reject` makes the first use of the context
+throw if a type is neither tenant-owned nor marked as shared:
 
 ```csharp
+using Tenantry.EfCore;
+
 builder.Services.AddDbContext<AppIdentityDbContext>(options => options
     .UseSqlServer(connectionString)
-    .UseTenantry());
+    .UseTenantry(o => o.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject));
 
 builder.Services.AddIdentity<AppUser, IdentityRole>()
     .AddEntityFrameworkStores<AppIdentityDbContext>();
@@ -52,6 +79,9 @@ Then:
   role type tenant-owned too, and its names unique within a tenant (`RoleNameIndex`), the same way.
 - Identity keys an external login by its provider and the provider's key, so a Google or Entra ID account can be
   linked to a user in one tenant only.
+- Users you already have belong to no tenant once the column is added, so nobody can sign in until the migration assigns
+  them, and their claims, logins, roles and tokens
+  ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)).
 
 ## Sign-in cookies
 
@@ -118,7 +148,8 @@ permissions from it. They must not write as it, or renew or reissue the cookie w
 Give each tenant's cookies keys of their own, so no other tenant's handler can read them. Also name Identity's four
 cookie schemes per tenant whenever your tenants' hosts share cookies. Each tenant's handlers then read, check, renew and
 delete only that tenant's cookies. A user of one tenant is then anonymous on another: its sign-in page works, and their
-own session is untouched. This is the whole registration, the validator above included:
+own session is untouched. `ConfigurePerTenant` is in `Tenantry.Options` ([Per-tenant options](per-tenant-options.md)). This
+is the whole registration, the validator above included:
 
 ```csharp
 using Microsoft.AspNetCore.Authentication.Cookies;

@@ -290,9 +290,9 @@ Finbuckle's `AdjustKey`, `AdjustIndex`, `AdjustIndexes` and `AdjustUniqueIndexes
 Tenantry adds none. Declare them yourself with their current names and columns, as above. Otherwise the next migration
 drops `TenantId` from them, and a unique index becomes unique across every tenant.
 
-When `TenantId` is part of the primary key, set it to `ITenantContext<string>.CurrentTenantId` before `Add`, as
-Finbuckle's `EnforceMultiTenantOnTracking` did. EF Core cannot track an entity whose key is null, and Tenantry stamps
-`TenantId` only when saving.
+When `TenantId` is part of a key, EF Core cannot track an entity while it is `null`, and Tenantry stamps it only when
+saving. `TenantEntity<string>` starts it as an empty string, so `Add` works. Initialise a `TenantId` you declare yourself
+the same way (`public string TenantId { get; set; } = "";`).
 
 Then add a migration. It should contain no operations:
 

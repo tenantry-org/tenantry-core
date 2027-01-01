@@ -11,6 +11,12 @@ Tenantry logs under four categories: `Tenantry.AspNetCore` (the request middlewa
 names one event; 10000 and above are left for integrations by others. An id changes only in a release whose changelog
 says so, so you can alert on them. Above all, alert on 2001, a save that tried to write another tenant's row.
 
+An attempt to write another tenant's row logs 2001 only if the entity names that tenant. Given a row's id alone, with the
+current tenant's `TenantId`, it is refused with 2003, which ordinary concurrency conflicts log too, so watch its rate.
+Event 2011 is a bug to fix in the application, which built an entity without its `TenantId`. Code that loads a row before
+it changes it, as it should, finds no other tenant's row and logs nothing: there, someone trying ids shows only as a rise
+in the application's own `404`s.
+
 | Event id | Name | Level | When |
 |----------|------|-------|------|
 | 1001 | `TenantResolved` | Debug | A request's tenant is made current. |
@@ -35,12 +41,13 @@ says so, so you can alert on them. Above all, alert on 2001, a save that tried t
 | 2003 | `WriteMatchedNoRow` | Warning | An update or delete of a tenant-owned entity matched no row: it does not exist, belongs to another tenant, or changed concurrently. |
 | 2004 | `TransactionNotCommitted` | Error | A save that sent statements in a transaction failed or never reported success, and a save in that transaction wrote rows that depend on another of its statements' tenant check. EF Core could not undo only the failed save (no savepoint, a failed rollback to its savepoint, or a `TransactionScope`), so the transaction is rolled back instead of committed. `EntityType` is the entity whose check failed, or the context's type for any other failure, such as a caught save failure the application went on after. |
 | 2005 | `SaveInTransaction` | Debug | A save whose rows rely on another of its statements' tenant check runs in a transaction although `AutoTransactionBehavior` is `Never` (`OnSaveWithoutTransaction = UseTransaction`). |
-| 2006 | `UnmarkedEntityTypes` | Warning | A context's model has entity types that are neither tenant-owned nor marked as shared across tenants. The application set `OnUnmarkedEntityType = Warn`. Under the default, `Allow`, 2009 is logged instead. Logged once for each model EF Core builds: usually once per context type, and again if EF Core drops the model from its cache. |
+| 2006 | `UnmarkedEntityTypes` | Warning | A context's model has entity types that are neither tenant-owned nor marked as shared across tenants. Implement `ITenantEntity<TKey>` on each whose rows belong to a tenant, and mark the others as shared ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)). Logged under `OnUnmarkedEntityType = Warn`, the default, once for each model EF Core builds: usually once per context type, and again if EF Core drops the model from its cache. |
 | 2007 | `StringTenantIdCollation` | Warning | On SQL Server or MySQL, a context's model has `string` tenant ids in tables where neither the `TenantId` column, the table nor the model sets a collation. The database's default, which ignores case, then compares them ([String tenant ids](efcore-integration.md#string-tenant-ids-and-the-databases-collation)). Logged once for each model EF Core builds, also in `dotnet ef` commands that start the application's host. |
 | 2008 | `OrdinaryOptionsReadAsTenant` | Warning | `IOptions<T>` of a type configured per tenant was read while a tenant is current. It gives the ordinary value, so the code most likely wants `IOptionsSnapshot<T>` or `IOptionsMonitor<T>`. Logged once per options type. |
 | 2009 | `DependentsNotIsolated` | Warning | A context's model has entity types that are neither tenant-owned nor marked as shared, and have a required foreign key to a tenant-owned one, so every tenant reads and changes rows that belong to one tenant. Implement `ITenantEntity<TKey>` on them, or mark them as shared. Logged once for each model EF Core builds, under `OnUnmarkedEntityType = Allow`. |
 | 2010 | `SharedRowCascade` | Warning | Deleting a shared row also deletes every tenant's rows that reference it ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)). Logged once for each model EF Core builds. |
 | 2011 | `ChangeWithoutTenantId` | Warning | `SaveChanges` refused to update or delete a tenant-owned entity with no `TenantId`, which the application built instead of loading ([Troubleshooting](troubleshooting.md#tenantisolationviolationexception-on-save)). |
+| 2012 | `ReadWithoutTenant` | Warning | A query of tenant-owned entities ran with no current tenant, so it matched no rows ([Troubleshooting](troubleshooting.md#queries-return-no-rows-for-a-valid-tenant)). Logged once for each context type. A query with `IgnoreQueryFilters()` is not reported. |
 
 While a request's tenant is current, a log scope with one property, `TenantId`, is open. Every entry the request writes
 carries it in a logging provider that records scopes: Serilog's, or the console's and OpenTelemetry's with
@@ -50,6 +57,17 @@ below.
 
 ```csharp
 builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
+```
+
+Entries written outside `app.UseTenantry()` have no `TenantId`: ASP.NET Core's "Request finished", and the unhandled
+exception that `app.UseExceptionHandler()` logs when it comes first, as it usually does. To have the tenant on the
+exception, add the handler again after Tenantry. The inner one then logs the endpoints' exceptions, once each, and the
+outer one still covers a failure to find the tenant:
+
+```csharp
+app.UseExceptionHandler("/error");
+app.UseTenantry();
+app.UseExceptionHandler("/error");   // logs an endpoint's exception with its TenantId
 ```
 
 The names are public, in `TenantTelemetry`, so your own code can record the tenant the same way. `TenantIdTag` is
@@ -77,8 +95,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 ```
 
 It accepts 2007 (`TenantryWarnings.StringTenantIdCollation`), 2008 (`TenantryWarnings.OrdinaryOptionsReadAsTenant`),
-2010 (`TenantryWarnings.SharedRowCascade`) and the ids an integration registered, and throws for any other id. Events 2002, 2006 and 2009 have their own switches,
-`OnMissingTenant` and `OnUnmarkedEntityType`. Each call adds to the ids of the others. Call it after the method that
+2010 (`TenantryWarnings.SharedRowCascade`), 2012 (`TenantryWarnings.ReadWithoutTenant`) and the ids an integration
+registered, and throws for any other id. Events 2002, 2006 and 2009 have their own switches, `OnMissingTenant` and `OnUnmarkedEntityType`. Each call adds to the ids of the others. Call it after the method that
 adds an integration whose warning it names.
 
 The warnings for a refused request, 1003, 1004, 1005 and 1012, are not among those ids: `IgnoreWarnings` throws for

@@ -35,6 +35,35 @@ internal sealed class TenantBuilder<TKey>(IServiceCollection services) : ITenant
         Services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantActivityValidator<TKey>, TValidator>());
         return this;
     }
+
+    ITenantBuilder ITenantBuilder.UseStore<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStore>()
+    {
+        ThrowUnlessImplements(typeof(ITenantStore<TKey>), typeof(TStore), "tenant store");
+        TenantStores.ThrowIfRegistered<TKey>(Services);
+        Services.AddScoped(typeof(ITenantStore<TKey>), typeof(TStore));
+        return this;
+    }
+
+    ITenantBuilder ITenantBuilder.ValidateTenantActivity<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>()
+    {
+        ThrowUnlessImplements(typeof(ITenantActivityValidator<TKey>), typeof(TValidator), "activity validator");
+        Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton(typeof(ITenantActivityValidator<TKey>), typeof(TValidator)));
+        return this;
+    }
+
+    // What the constraint of the method with the key type checks when it compiles.
+    private static void ThrowUnlessImplements(Type service, Type type, string role)
+    {
+        if (!service.IsAssignableFrom(type))
+        {
+            throw new InvalidOperationException(
+                $"{type.Name} does not implement {service.Name.Split('`')[0]}<{typeof(TKey).Name}>, the {role} of this " +
+                $"application's tenant key type '{typeof(TKey).Name}'.");
+        }
+    }
 }
 
 /// <summary>

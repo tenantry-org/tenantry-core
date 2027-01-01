@@ -194,4 +194,6 @@ The [documentation index](docs/README.md) lists the guides in reading order, fro
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). The code meant to be copied, which is the samples, what the templates
+create and the examples in the documentation, is under [MIT No Attribution](samples/LICENSE) instead: use it in your own
+application with no notice to keep.

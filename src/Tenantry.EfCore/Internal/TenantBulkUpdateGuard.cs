@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore.Query;
 namespace Tenantry.EfCore.Internal;
 
 /// <summary>
-/// Rejects <c>ExecuteUpdate</c> queries that set <c>TenantId</c> on a tenant-owned entity.
+/// Rejects <c>ExecuteUpdate</c> queries that set <c>TenantId</c> on a tenant-owned entity, or the foreign key that says
+/// which tenant-owned row an owned or many-to-many join row belongs to.
 /// </summary>
 /// <remarks>
 /// The tenant query filter limits which rows a bulk update touches, but not the values it writes, and bulk
@@ -33,7 +34,8 @@ internal static class TenantBulkUpdateGuard
 
     /// <summary>
     /// Throws <see cref="TenantIsolationViolationException"/> when an <c>ExecuteUpdate</c> in the query sets
-    /// <c>TenantId</c> on a tenant-owned entity, or has setters the guard cannot read.
+    /// <c>TenantId</c> on a tenant-owned entity or the foreign key of an owned or join row to one, or has setters the
+    /// guard cannot read.
     /// </summary>
     public static void Check(Expression queryExpression, IModel? model, TenantIsolation isolation) =>
         new ExecuteUpdateVisitor(model, isolation).Visit(queryExpression);
@@ -113,6 +115,8 @@ internal static class TenantBulkUpdateGuard
                 return;
             }
 
+            RejectIfItMovesTheRow(StripConvert(instance)!.Type, name);
+
             if (TenantEntityType(instance, member, isolation) is { } entityType)
             {
                 if (name is null)
@@ -131,11 +135,46 @@ internal static class TenantBulkUpdateGuard
             }
 
             // A projection element the guard could not resolve (for example after GroupBy). Unless it is itself
-            // an entity, EF Core may map this member to any column, including TenantId, so fail closed.
-            if (StripConvert(instance) is ParameterExpression unresolved && !IsEntityType(unresolved.Type))
+            // an entity, EF Core may map this member to any column, including TenantId, so fail closed. The member may be
+            // nested in the element (x.Inner.Id), up to the first entity.
+            var root = StripConvert(instance);
+
+            while (root is MemberExpression { Expression: { } inner } && !IsEntityType(root.Type))
+            {
+                root = StripConvert(inner);
+            }
+
+            if (root is ParameterExpression unresolved && !IsEntityType(unresolved.Type))
             {
                 Reject(unresolved.Type, "ExecuteUpdate cannot check which entity property a setter sets through " +
                                         $"'{unresolved.Type.Name}', so it may set TenantId.");
+            }
+        }
+
+        // An owned row and a many-to-many join row have no tenant of their own: their foreign key to a tenant-owned row
+        // says whose they are. SaveChanges confirms the row they name, and a bulk update cannot. Several entity types can
+        // share a CLR type (join entities are dictionaries), so any that matches refuses the setter.
+        private void RejectIfItMovesTheRow(Type type, string? name)
+        {
+            foreach (var entity in model?.GetEntityTypes().Where(candidate => candidate.ClrType == type) ?? [])
+            {
+                var property = TenantEntityTypes.ForeignKeysThatNameTheTenantsRow(entity, isolation.KeyType)
+                    .SelectMany(foreignKey => foreignKey.Properties)
+                    .FirstOrDefault(property => name is null || property.Name == name);
+
+                if (property is not null)
+                {
+                    throw new TenantIsolationViolationException(
+                        TenantIsolationViolationKind.BulkUpdate,
+                        type.Name,
+                        name is null
+                            ? $"ExecuteUpdate cannot check a setter on '{entity.DisplayName()}': the name in its EF.Property " +
+                              $"or indexer could not be read, so it may set '{property.Name}', which says which " +
+                              "tenant-owned row it belongs to. Name the property with a constant."
+                            : $"ExecuteUpdate cannot set '{name}' of '{entity.DisplayName()}', which says which " +
+                              "tenant-owned row it belongs to: Tenantry cannot check that the row is the current " +
+                              "tenant's. Load the rows and save them with SaveChanges, which does.");
+                }
             }
         }
 

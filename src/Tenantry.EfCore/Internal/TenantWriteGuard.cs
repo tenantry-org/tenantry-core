@@ -360,6 +360,14 @@ internal sealed class TenantWriteGuard<TKey>
                 if (!IsKeyedByTenant(entry))
                 {
                     _deletesAndInserts.Add(entry);
+
+                    // EF Core deletes its owned and join rows only after this check, so they are not among the entries
+                    // yet, and nothing but this entity's own DELETE says whose they are.
+                    if (entry.Context.ChangeTracker.CascadeDeleteTiming == CascadeTiming.OnSaveChanges &&
+                        entry.Metadata.GetReferencingForeignKeys().Any(key => key.IsOwnership || key.GetReferencingSkipNavigations().Any()))
+                    {
+                        _checks.Add(entry.Entity);
+                    }
                 }
 
                 break;

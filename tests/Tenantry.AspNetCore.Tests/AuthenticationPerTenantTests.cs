@@ -547,6 +547,21 @@ public sealed class AuthenticationPerTenantTests
     }
 
     [Fact]
+    public async Task AUserRefusedAfterTheyWereAllowed_IsSignedOutToo()
+    {
+        RecordingTicketStore store = new();
+        await using var app = await StartPlanCookieAsync(o => o.SessionStore = store);
+        using var client = app.GetTestClient();
+        using var signIn = await SendAs(client, "acme", "/sign-in", cookie: null);
+
+        using var refused = await SendAs(client, "acme", "/me?become=globex", AuthCookie(signIn, "auth"));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        refused.Headers.Contains("Set-Cookie").Should().BeFalse();
+        store.Removed.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task ARefusedRequest_SignsOutTheCookieUnderARemoteDefaultScheme_SoItsStoreKeepsNothingOfTheTenant()
     {
         // The default authenticate scheme is a remote one (OpenID Connect, as Microsoft.Identity.Web sets it up), which
@@ -713,6 +728,15 @@ public sealed class AuthenticationPerTenantTests
                 a.UseTenantResolution();
                 a.UseAuthentication();
                 a.UseTenantry();
+                a.Use((http, next) =>
+                {
+                    if (http.Request.Query["become"] is [{ } other])
+                    {
+                        http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("tenant_id", other)], "own"));
+                    }
+
+                    return next(http);
+                });
                 a.UseAuthorization();
                 a.MapGet("/sign-in", async http =>
                 {

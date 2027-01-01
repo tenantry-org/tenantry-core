@@ -22,7 +22,7 @@ public static class TenantryEfCoreTenantBuilderExtensions
     /// Sets the EF Core isolation options, such as what happens to a write without a tenant. Optional: without it,
     /// the defaults apply, which are the strictest.
     /// </summary>
-    /// <typeparam name="TKey">The tenant identifier type.</typeparam>
+    /// <typeparam name="TBuilder">The type of the builder, which the method returns.</typeparam>
     /// <param name="builder">The tenant builder.</param>
     /// <param name="configure">Sets the options.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -39,10 +39,10 @@ public static class TenantryEfCoreTenantBuilderExtensions
     ///     .ConfigureEfCoreIsolation(options =&gt; options.OnMissingTenant = MissingTenantBehavior.Warn));
     /// </code>
     /// </example>
-    public static ITenantBuilder<TKey> ConfigureEfCoreIsolation<TKey>(
-        this ITenantBuilder<TKey> builder,
+    public static TBuilder ConfigureEfCoreIsolation<TBuilder>(
+        this TBuilder builder,
         Action<EfCoreIsolationOptions> configure)
-        where TKey : IEquatable<TKey>, IParsable<TKey>
+        where TBuilder : ITenantBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
@@ -61,7 +61,8 @@ public static class TenantryEfCoreTenantBuilderExtensions
     /// <param name="builder">The tenant builder, after <c>UseConnectionStrings</c> (or another registration of <see cref="ITenantConnectionStringProvider{TKey}"/>).</param>
     /// <param name="configure">
     /// Configures the context's options, <em>without</em> a connection string: for example
-    /// <c>(sp, options) =&gt; options.UseSqlServer()</c>.
+    /// <c>(sp, options) =&gt; options.UseSqlServer()</c>. It runs once, possibly while a tenant is current, so nothing in it
+    /// may depend on the tenant: each tenant database gets a copy of the options, with its connection string.
     /// </param>
     /// <param name="configureContexts">
     /// Whether contexts are pooled, and how many are kept: for example <c>contexts =&gt; contexts.Pooled = true</c>.

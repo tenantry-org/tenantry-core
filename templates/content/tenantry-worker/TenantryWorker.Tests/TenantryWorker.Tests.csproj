@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../TenantryWorker.csproj" />
+    <ProjectReference Include="../TENANTRY_PROJECT_NAME.csproj" />
   </ItemGroup>
 
 </Project>

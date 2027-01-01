@@ -36,6 +36,26 @@ public sealed class KeyedByTenantTests : IDisposable
     }
 
     [Fact]
+    public async Task WithStringIds_AnUnsetTenantIdThatIsPartOfAKey_IsStampedAndSaved()
+    {
+        // EF Core tracks no entity with a null part in a key, so TenantEntity<string> starts as an empty string.
+        var ct = TestContext.Current.CancellationToken;
+        var acme = TestTenantContext.Empty().As("acme");
+        await using BillingContext db = new(DbContextFactory.Options<BillingContext>(acme, _connection));
+        await db.Database.EnsureCreatedAsync(ct);
+        Customer customer = new() { Name = "Ann", Invoices = { new Invoice() }, Labels = { new Label() } };
+        Plan plan = new() { Name = "free" };
+
+        db.AddRange(customer, plan);
+        await db.SaveChangesAsync(ct);
+
+        new[] { customer.TenantId, customer.Invoices[0].TenantId, customer.Labels[0].TenantId, plan.TenantId }.Should().AllBe("acme");
+        db.ChangeTracker.Clear();
+        (await db.Set<Customer>().Include(c => c.Invoices).Include(c => c.Labels).SingleAsync(ct))
+            .Should().Match<Customer>(c => c.Invoices.Count == 1 && c.Labels.Count == 1);
+    }
+
+    [Fact]
     public async Task ARowWithTheKeyTypesDefaultTenantId_IsNeitherReadNorBulkWrittenWithoutATenant()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -111,5 +131,54 @@ public sealed class KeyedByTenantTests : IDisposable
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
             modelBuilder.Entity<Settings>().HasData(new Settings { TenantId = Acme, Theme = "seeded" });
+    }
+
+    public sealed class Customer : TenantEntity<string>
+    {
+        public int Id { get; set; }
+
+        [MaxLength(64)]
+        public string Name { get; set; } = string.Empty;
+
+        public List<Invoice> Invoices { get; } = [];
+
+        public List<Label> Labels { get; } = [];
+    }
+
+    public sealed class Invoice : TenantEntity<string>
+    {
+        public int Id { get; set; }
+
+        public int CustomerId { get; set; }
+    }
+
+    public sealed class Label : TenantEntity<string>
+    {
+        public int Id { get; set; }
+
+        public List<Customer> Customers { get; } = [];
+    }
+
+    public sealed class Plan : TenantEntity<string>
+    {
+        [MaxLength(64)]
+        public string Name { get; set; } = string.Empty;
+    }
+
+    // The references docs/efcore-integration.md shows, which keep both ends in one tenant, and a row keyed by its tenant.
+    private sealed class BillingContext(DbContextOptions<BillingContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Plan>().HasKey(plan => plan.TenantId);
+            modelBuilder.Entity<Invoice>().HasOne<Customer>().WithMany(c => c.Invoices)
+                .HasForeignKey(i => new { i.TenantId, i.CustomerId })
+                .HasPrincipalKey(c => new { c.TenantId, c.Id });
+            modelBuilder.Entity<Customer>().HasMany(c => c.Labels).WithMany(l => l.Customers).UsingEntity<Dictionary<string, object>>(
+                "CustomerLabel",
+                join => join.HasOne<Label>().WithMany().HasForeignKey("TenantId", "LabelId").HasPrincipalKey(l => new { l.TenantId, l.Id }),
+                join => join.HasOne<Customer>().WithMany().HasForeignKey("TenantId", "CustomerId").HasPrincipalKey(c => new { c.TenantId, c.Id }),
+                join => join.HasKey("TenantId", "CustomerId", "LabelId"));
+        }
     }
 }

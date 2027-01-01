@@ -33,4 +33,6 @@ agent working on an application made from them should follow
 [Source](https://github.com/tenantry-org/tenantry-core) ·
 [Changelog](https://github.com/tenantry-org/tenantry-core/blob/master/CHANGELOG.md)
 
-Licensed under the Apache License 2.0.
+The package is licensed under the Apache License 2.0. The code it creates is under
+[MIT No Attribution](https://github.com/tenantry-org/tenantry-core/blob/master/templates/content/LICENSE): it is yours to
+use and change, with no notice to keep.

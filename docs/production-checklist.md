@@ -12,8 +12,17 @@ What to check before an application that uses Tenantry serves real tenants. Each
 - [ ] No tenant comes from the query string, which ends up in logs, browser history and links.
 - [ ] Behind a proxy, only the proxy can set the host a tenant is resolved from
       ([Tenant resolution](tenant-resolution.md)).
+- [ ] A proxy or gateway that your services trust removes `tenantry-tenant-id` from its clients' requests
+      ([Behind a gateway](http-propagation.md#behind-a-gateway)).
+- [ ] A custom domain is verified as the tenant's, and unique, before it is saved
+      ([Identifiers other than the id](tenant-resolution.md#identifiers-other-than-the-id)).
 - [ ] SignalR messages go to groups named with the tenant's id
       ([SignalR and Blazor Server](aspnetcore-integration.md#signalr-and-blazor-server)).
+- [ ] Blazor Server components run what another request, a service or a timer starts in them with
+      `ITenantCircuit.RunAsync`
+      ([Events from outside a circuit](aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit)).
+- [ ] Every place that creates a tenant, a public sign-up above all, checks the new id with a pattern that ends in `\z`
+      ([Managing tenants](tenant-stores.md#managing-tenants)).
 
 ## Where tenants come from
 
@@ -27,6 +36,8 @@ What to check before an application that uses Tenantry serves real tenants. Each
 
 ## What keeps their data apart
 
+- [ ] Every row that was there before Tenantry has a tenant
+      ([Adding Tenantry to an existing application](existing-application.md#4-check-the-rows)).
 - [ ] Every entity type is tenant-owned or marked as shared: `OnUnmarkedEntityType = Reject`
       ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - [ ] With `string` ids, `TenantId` has a collation that tells them apart
@@ -37,6 +48,11 @@ What to check before an application that uses Tenantry serves real tenants. Each
       ([What is and isn't isolated](efcore-integration.md#what-is-and-isnt-isolated)).
 - [ ] `TenantId` leads the indexes your queries use.
 - [ ] Caches and options that differ per tenant are isolated ([Caching](caching.md), [Options](per-tenant-options.md)).
+- [ ] `<cache>` and `<distributed-cache>` tag helpers vary by the tenant
+      ([Fragments](caching.md#fragments-in-razor-views-and-blazor)).
+- [ ] No tenant's data is sent with a `public` `Cache-Control` header ([Response caching](caching.md#response-caching)).
+- [ ] No `IHttpClientFactory` handler reads a tenant's options in its constructor
+      ([With IHttpClientFactory](per-tenant-options.md#with-ihttpclientfactory)).
 
 ## How you would notice
 
@@ -44,7 +60,8 @@ What to check before an application that uses Tenantry serves real tenants. Each
       `UseTenantry()` once and see it fail.
 - [ ] The build treats Tenantry's warnings as errors:
       `<WarningsAsErrors>TNY1001;TNY1002;TNY1004;TNY2001</WarningsAsErrors>` ([Analyzers](analyzers.md)).
-- [ ] Event 2001, a refused write to another tenant's row, raises an alert ([Diagnostics](diagnostics.md#logs)).
+- [ ] Event 2001, a refused write to another tenant's row, raises an alert, and a rise in event 2003 or in `404`s is
+      noticed ([Diagnostics](diagnostics.md#logs) says which attempt logs which).
 - [ ] Log entries and traces carry the tenant's id ([Diagnostics](diagnostics.md)).
 
 ## With a database per tenant
@@ -53,6 +70,10 @@ What to check before an application that uses Tenantry serves real tenants. Each
       ([Creating and migrating tenant databases](efcore-integration.md#creating-and-migrating-tenant-databases)).
 - [ ] A tenant's id is checked before it becomes part of a connection string
       ([Database per tenant](efcore-integration.md#database-per-tenant)).
+- [ ] No two tenants' connection strings name one database, which new rows would then share
+      ([Database per tenant](efcore-integration.md#database-per-tenant)).
+- [ ] The server allows the connections of every tenant database in use, on every instance
+      ([Connections](efcore-integration.md#connections)).
 - [ ] Backups are taken for each database, and restoring one tenant has been tried.
 
 With Tenantry Pro, see its [documentation](https://tenantry.dev/docs/pro) for the licence key, the migration step and the

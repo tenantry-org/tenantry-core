@@ -94,6 +94,20 @@ public sealed class UseTenantryRegistrationTests : IDisposable
     }
 
     [Fact]
+    public void ConfigureEfCoreIsolation_FollowsAMethodThatReturnsTheBuilderWithoutItsKeyType()
+    {
+        ServiceCollection services = new();
+
+        services.AddTenantry<string>(tenant => tenant
+            .UseConnectionStrings(options => options.GetConnectionString = t => $"Data Source={t.TenantId}.db")
+            .AddDbContextPerTenantDatabase<TestDbContext>((_, options) => options.UseSqlite())
+            .ConfigureEfCoreIsolation(options => options.OnMissingTenant = MissingTenantBehavior.Warn));
+
+        using var sp = services.BuildServiceProvider();
+        sp.GetRequiredService<IOptions<EfCoreIsolationOptions>>().Value.OnMissingTenant.Should().Be(MissingTenantBehavior.Warn);
+    }
+
+    [Fact]
     public void UseTenantry_AddsTheInterceptorsAndTheExtension()
     {
         var options = TestDbOptions.For<TestDbContext>()

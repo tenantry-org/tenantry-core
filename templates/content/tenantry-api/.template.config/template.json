@@ -12,7 +12,18 @@
   },
   "sourceName": "TenantryApi",
   "preferNameDirectory": true,
+  "forms": {
+    "asIs": {
+      "identifier": "identity"
+    }
+  },
   "symbols": {
+    "ProjectFileName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "asIs",
+      "replaces": "TENANTRY_PROJECT_NAME"
+    },
     "TenantryVersion": {
       "type": "parameter",
       "datatype": "string",

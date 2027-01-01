@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Tenantry.EfCore.Internal;
 
@@ -19,13 +23,37 @@ internal static class TenantFilter
 
     public static readonly MethodInfo CurrentTenantIdMethod = typeof(TenantFilter).GetMethod(nameof(CurrentTenantId))!;
 
+    // The context types already warned of, for each application: its logger factory is a singleton.
+    private static readonly ConditionalWeakTable<ILoggerFactory, ConcurrentDictionary<Type, bool>> WarnedOf = [];
+
     public static bool HasTenant<TKey>(DbContext context)
-        where TKey : IEquatable<TKey>, IParsable<TKey> =>
-        ApplicationServices.TenantContext<TKey>(context).HasTenant;
+        where TKey : IEquatable<TKey>, IParsable<TKey>
+    {
+        if (ApplicationServices.TenantContext<TKey>(context).HasTenant)
+        {
+            return true;
+        }
+
+        WarnOnce(context);
+        return false;
+    }
 
     public static TKey? CurrentTenantId<TKey>(DbContext context)
         where TKey : IEquatable<TKey>, IParsable<TKey> =>
         ApplicationServices.TenantContext<TKey>(context).CurrentTenantId;
+
+    // The query returns nothing, which looks like there being nothing to return.
+    private static void WarnOnce(DbContext context)
+    {
+        if (ApplicationServices.Find(context) is { } services &&
+            services.GetService<ILoggerFactory>() is { } factory &&
+            TenantIsolationLog.Find(services) is { } logger &&
+            WarnedOf.GetOrCreateValue(factory).TryAdd(context.GetType(), true) &&
+            !TenantryWarnings.IsIgnored(services, TenantryWarnings.ReadWithoutTenant))
+        {
+            TenantIsolationLog.ReadWithoutTenant(logger, context.GetType().Name);
+        }
+    }
 
     /// <summary>Whether <paramref name="expression"/> calls <paramref name="method"/> for <paramref name="keyType"/>.</summary>
     public static bool IsCall(Expression expression, MethodInfo method, Type keyType) =>

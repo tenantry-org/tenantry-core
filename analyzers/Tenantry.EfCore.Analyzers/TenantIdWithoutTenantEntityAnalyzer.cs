@@ -26,7 +26,7 @@ namespace Tenantry.EfCore.Analyzers;
 /// Not reported: a type marked shared, by <c>[SharedAcrossTenants]</c> (on it or a base type) or by
 /// <c>IsSharedAcrossTenants()</c> anywhere in the compilation; a tenant descriptor; and a type whose key is, or may be,
 /// its <c>TenantId</c>, as a tenant registry's is: one with no other key by EF Core's conventions (an <c>Id</c> or
-/// <c>&lt;Type&gt;Id</c> property, a <c>[Key]</c>, or a <c>[PrimaryKey]</c> without <c>TenantId</c>).
+/// <c>&lt;Type&gt;Id</c> property, a <c>[Key]</c>, or a <c>[PrimaryKey]</c> that names another property).
 /// </para>
 /// <para>
 /// A marker in a generic method, on its type parameter, marks the type each call in the compilation passes for it,
@@ -421,9 +421,9 @@ public sealed class TenantIdWithoutTenantEntityAnalyzer : DiagnosticAnalyzer
         if (entity.GetAttributes().FirstOrDefault(data =>
                 SymbolEqualityComparer.Default.Equals(data.AttributeClass, types.PrimaryKeyAttribute)) is { } primaryKey)
         {
-            return !primaryKey.ConstructorArguments
+            return primaryKey.ConstructorArguments
                 .SelectMany(argument => argument.Kind == TypedConstantKind.Array ? argument.Values : ImmutableArray.Create(argument))
-                .Any(argument => argument.Value as string == TenantIdProperty);
+                .Any(argument => argument.Value is string name && name != TenantIdProperty);
         }
 
         var properties = new List<IPropertySymbol>();
@@ -433,7 +433,8 @@ public sealed class TenantIdWithoutTenantEntityAnalyzer : DiagnosticAnalyzer
 
         return !properties.Any(property => property.Name == TenantIdProperty && HasAttribute(property, types.KeyAttribute)) &&
                properties.Any(property => property.Name != TenantIdProperty &&
-                                          (property.Name == "Id" || property.Name == entity.Name + "Id" ||
+                                          (string.Equals(property.Name, "Id", StringComparison.OrdinalIgnoreCase) ||
+                                           string.Equals(property.Name, entity.Name + "Id", StringComparison.OrdinalIgnoreCase) ||
                                            HasAttribute(property, types.KeyAttribute)));
     }
 

@@ -196,9 +196,15 @@ your caller, and concurrent requests never see each other's tenant. `ITenantCont
   made current inside an `async` helper is not current for the helper's caller.
 - In a singleton, keep the `ITenantContext<TKey>`, never a value read from it. A `CurrentTenantId` read in the
   constructor is the first tenant's for the life of the process, so every later tenant would get that one's data.
+- A singleton is often built by the first request that needs it, as that request's tenant. A `Timer`, a loop or a
+  subscription to a message source that its constructor starts keeps that tenant for the life of the process. Start it in
+  an `IHostedService`, and run each item with `RunInScopeAsync`. Otherwise start it under `MakeNoTenantCurrent()`.
 - Do not hold a scope open across a `yield return`. An `async` iterator loses the tenant after its first `yield`, and an
   ordinary one leaves its tenant current in the code that reads it. Collect the results inside the scope and return
   them, or make the tenant current where they are read.
+- An event handler runs as the tenant of the code that raises the event, not of the object that subscribed. That matters
+  for objects that outlive a request, such as a Blazor Server component: see
+  [Events from outside a Blazor Server circuit](aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit).
 - A `Task.Run(...)` started inside a scope inherits the tenant it had then. For work that runs after the scope is
   disposed, capture the tenant id and run the work by id ([Non-HTTP hosts](non-http-hosts.md)).
 
@@ -237,15 +243,17 @@ registration rules:
 
 - Every builder method returns the builder, so calls chain. Three return it without its key type:
   `UseResolver<TResolver>()`, `ValidateTenantAccess<TValidator>()` and `AddDbContextPerTenantDatabase<TContext>()`.
-  After one of them, the methods whose own parameters use the key type, such as `UseStore<TStore>()`, do not compile.
-  Call those first, or make each call a statement of its own:
+  After one of them, the methods whose own parameters use the key type, such as `UseInMemoryStore(tenants)`, do not
+  compile. Call those first, or make each call a statement of its own. `UseStore<TStore>()` and
+  `ValidateTenantActivity<TValidator>()` compile anywhere; after one of the three, a store or validator for another key
+  type is refused when it is registered, not when it is compiled:
 
   ```csharp
   builder.Services.AddTenantry<Guid>(tenant =>
   {
       tenant.UseResolver<CookieTenantResolver>();
       tenant.ValidateTenantAccess<MembershipValidator>();
-      tenant.UseStore<EfCoreTenantStore>();
+      tenant.UseInMemoryStore(tenants);
   });
   ```
 

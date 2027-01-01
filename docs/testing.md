@@ -6,6 +6,9 @@ in-memory store, and make a tenant current the way the application does. Such a 
 tenant, and that EF Core keeps each tenant's data to itself. The examples use xUnit v3; the approach is the same with
 any test framework.
 
+If you substitute `ITenantContext<TKey>` with a mocking library all the same, set every member the code under test reads.
+With only `CurrentTenant` set, `HasTenant` is still `false` and `CurrentTenantId` the default value.
+
 ## Code that reads the current tenant
 
 Build a service provider with `AddTenantry` and the services under test, then resolve them from a tenant's scope:

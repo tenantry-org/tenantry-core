@@ -6,9 +6,8 @@ namespace Tenantry.EfCore;
 /// <see cref="EfCoreIsolationOptions.OnUnmarkedEntityType"/>.
 /// </summary>
 /// <remarks>
-/// An entity type that is not tenant-owned is shared by every tenant, which is how Tenantry is meant to be used.
-/// <see cref="Warn"/> and <see cref="Reject"/> are for an application that wants each such type marked as shared, so a
-/// type left without <see cref="ITenantEntity{TKey}"/> by mistake is found. A context applies its behaviour whenever EF
+/// An entity type that is not tenant-owned is shared by every tenant, and the model alone does not say whether that is
+/// meant. Marking each shared type finds a type left without <see cref="ITenantEntity{TKey}"/> by mistake. A context applies its behaviour whenever EF
 /// Core compiles one of its queries, and on every save, before anything is read or written. Contexts with different
 /// values never share a compiled query: each value has its own model, so a static compiled query
 /// (<c>EF.CompileQuery</c>) used by contexts with different values throws EF Core's "executed with a different model"
@@ -17,11 +16,15 @@ namespace Tenantry.EfCore;
 /// </remarks>
 public enum UnmarkedEntityTypeBehavior
 {
-    /// <summary>Use the model as it is. The default.</summary>
+    /// <summary>
+    /// Use the model as it is. Event 2009 is still logged for unmarked types that have a required foreign key to a
+    /// tenant-owned one.
+    /// </summary>
     Allow,
 
     /// <summary>
-    /// Use the model, and log a structured warning naming the unmarked entity types, once for each model EF Core builds.
+    /// Use the model, and log a structured warning naming the unmarked entity types (event 2006), once for each model EF
+    /// Core builds. The default.
     /// </summary>
     /// <remarks>
     /// That is usually once per context type and set of options. EF Core builds a model again when it drops one from

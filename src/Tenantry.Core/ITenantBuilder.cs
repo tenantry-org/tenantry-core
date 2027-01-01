@@ -21,6 +21,41 @@ public interface ITenantBuilder
     /// <param name="registration">The registration to apply.</param>
     [EditorBrowsable(EditorBrowsableState.Advanced)]
     void Add(ITenantRegistration registration);
+
+    /// <summary>
+    /// Registers a custom <see cref="ITenantStore{TKey}"/> implementation, as
+    /// <see cref="ITenantBuilder{TKey}.UseStore{TStore}"/> does, after a method that returns the builder without its key
+    /// type.
+    /// </summary>
+    /// <typeparam name="TStore">
+    /// The store type, created through dependency injection. It implements <see cref="ITenantStore{TKey}"/> for the
+    /// application's tenant key type.
+    /// </typeparam>
+    /// <returns>The same builder for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A tenant store is already registered, or <typeparamref name="TStore"/> does not implement
+    /// <see cref="ITenantStore{TKey}"/> for the builder's key type.
+    /// </exception>
+    ITenantBuilder UseStore<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStore>()
+        where TStore : class;
+
+    /// <summary>
+    /// Adds an activity validator, as <see cref="ITenantBuilder{TKey}.ValidateTenantActivity{TValidator}"/> does, after a
+    /// method that returns the builder without its key type.
+    /// </summary>
+    /// <typeparam name="TValidator">
+    /// The validator type, created through dependency injection. It implements
+    /// <see cref="ITenantActivityValidator{TKey}"/> for the application's tenant key type.
+    /// </typeparam>
+    /// <returns>The same builder for chaining.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <typeparamref name="TValidator"/> does not implement <see cref="ITenantActivityValidator{TKey}"/> for the
+    /// builder's key type.
+    /// </exception>
+    ITenantBuilder ValidateTenantActivity<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>()
+        where TValidator : class;
 }
 
 /// <summary>
@@ -43,7 +78,7 @@ public interface ITenantBuilder<TKey> : ITenantBuilder
     /// each lookup, so it may depend on scoped services such as a <c>DbContext</c>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">A tenant store is already registered.</exception>
-    ITenantBuilder<TKey> UseStore<
+    new ITenantBuilder<TKey> UseStore<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TStore>()
         where TStore : class, ITenantStore<TKey>;
 
@@ -66,7 +101,7 @@ public interface ITenantBuilder<TKey> : ITenantBuilder
     ///     .ValidateTenantActivity&lt;SubscriptionActivityValidator&gt;());
     /// </code>
     /// </example>
-    ITenantBuilder<TKey> ValidateTenantActivity<
+    new ITenantBuilder<TKey> ValidateTenantActivity<
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>()
         where TValidator : class, ITenantActivityValidator<TKey>;
 }

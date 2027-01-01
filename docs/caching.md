@@ -66,8 +66,10 @@ public sealed class ExchangeRates(SharedHybridCache cache)
 ```
 
 It works with or without a current tenant. Its keys and tags never name a tenant's entry, and `*` means every shared
-entry. Its factory always runs with no current tenant, on the thread pool, whoever calls. A query through a tenant's
-`DbContext` there fails, as it does outside a tenant, rather than caching one tenant's rows for every tenant.
+entry. Its factory always runs with no current tenant, on the thread pool, whoever calls, so it cannot cache one tenant's
+rows for every tenant. Do not query tenant-owned entities there: with a shared database such a query returns no rows, and
+that empty result is then cached for every tenant. With a database per tenant, it throws. Use `HybridCache` for a
+tenant's data.
 
 ### IDistributedCache
 
@@ -91,6 +93,30 @@ public sealed class DraftStore(ITenantDistributedCache cache)
 Tenantry does not isolate `IMemoryCache`: a tenant's data cached there under a key without the tenant is read by every
 tenant. Use `HybridCache`, which `IsolateCaches()` isolates, or put the tenant id in the key.
 
+### Session state
+
+`HttpContext.Session` belongs to the browser's session cookie, not to a tenant, and Tenantry does not isolate it. When a
+header, a route value or a claim names the tenant, a user who moves to another tenant keeps the same session. With a host
+per tenant, a browser does not send the cookie to another tenant's host, unless you set the cookie's domain, but its user
+can. So put the tenant id in the key of any value that belongs to a tenant, and never keep a role or permission there.
+
+### Fragments in Razor views and Blazor
+
+MVC's `<cache>` and `<distributed-cache>` tag helpers make their own keys, without the tenant. Put it in `vary-by` on
+each one, or a tenant is shown what was rendered for another:
+
+```cshtml
+@inject Tenantry.ITenantContext<Guid> Tenant
+
+<cache vary-by="@Tenant.CurrentTenantId">…</cache>
+<distributed-cache name="menu" vary-by="@Tenant.CurrentTenantId">…</distributed-cache>
+```
+
+Blazor's `CacheView` (.NET 11) keeps its fragments in the application's `HybridCache` when there is one. Register
+`AddHybridCache()` and `IsolateCaches()`, and they are kept per tenant. On a page that is also shown without a tenant, turn
+the cache off there, `<CacheView Enabled="@tenant.HasTenant">`, as the isolated cache throws with no current tenant.
+Without `IsolateCaches()`, put the tenant id in its `CacheKey`.
+
 ## Output caching
 
 `IsolateOutputCache()`, in `Tenantry.AspNetCore`, makes every cached response vary by the request's tenant:
@@ -113,6 +139,14 @@ The output cache must come after `app.UseTenantry()`, so the tenant is known whe
 `app.UseTenantry()` did not handle first (the other order, or a branch of the pipeline without it) is not cached, and a
 warning says so once (event 1009). A response for a request without a tenant (an endpoint with `AllowMissingTenant()`)
 is cached apart from every tenant's.
+
+## Response caching
+
+Tenantry does not isolate `app.UseResponseCaching()`, a browser's cache or a CDN. They follow the response's headers, and
+`[ResponseCache(Duration = 60)]` marks it `public`: with the tenant in a header, a claim or a cookie, one tenant is then
+served another's response. Cache tenants' data with the output cache above instead, or send it as `private`
+(`ResponseCacheLocation.Client`) or `no-store`. Where only the tenant's header tells responses apart, varying by it is
+enough: `[ResponseCache(Duration = 60, VaryByHeader = "X-Tenant-Id")]`.
 
 ## Invalidating a tenant
 

@@ -81,3 +81,7 @@ dotnet run --project samples/Tenantry.Samples.Aot
 
 curl localhost:5268/orders -H 'X-Tenant-Id: acme'
 ```
+
+## Licence
+
+The samples are under [MIT No Attribution](LICENSE): copy what you need, with no notice to keep.

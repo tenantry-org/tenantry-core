@@ -423,6 +423,44 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         RowsIn("acme").Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("SetConnectionString")]
+    [InlineData("SetDbConnection")]
+    public async Task ContextsLeasedAfterOneWhoseConnectionTheAppReplaced_UseTheirOwnTenantsDatabase(string replacedBy)
+    {
+        // EF Core keeps the connection for the next lease of a pooled context. The lease that replaced it runs no command, so
+        // nothing else refuses it.
+        await using var services = Build();
+        var contexts = services.GetRequiredService<IDbContextFactory<PooledNotesContext>>();
+
+        using (services.GetRequiredService<ITenantContextSetter<string>>().MakeCurrent(Acme))
+        {
+            await using (var db = contexts.CreateDbContext())
+            {
+                if (replacedBy == "SetConnectionString")
+                {
+                    db.Database.SetConnectionString(_databases["globex"].ConnectionString);
+                }
+                else
+                {
+                    db.Database.SetDbConnection(new SqliteConnection(_databases["globex"].ConnectionString), contextOwnsConnection: true);
+                }
+            }
+
+            foreach (var asynchronously in new[] { true, false, true })
+            {
+                await using var db = asynchronously
+                    ? await contexts.CreateDbContextAsync(TestContext.Current.CancellationToken)
+                    : contexts.CreateDbContext();
+                db.Notes.Add(new PooledNote { Text = "acme's" });
+                await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            }
+        }
+
+        RowsIn("globex").Should().BeEmpty();
+        RowsIn("acme").Should().Equal("acme:acme's", "acme:acme's", "acme:acme's");
+    }
+
     [Fact]
     public async Task ContextNotConnectedForItsCurrentLease_RefusesToOpenAConnection()
     {
@@ -739,6 +777,23 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         observer.TenantIds.Should().Equal("acme");
     }
 
+    [Fact]
+    public async Task TheConfigureCallback_RunsOnce_WithNoConnectionString_ForEveryTenantDatabase()
+    {
+        List<string?> connectionStrings = [];
+        await using var services = Build(onConfigure: options =>
+            connectionStrings.Add(RelationalOptionsExtension.Extract(options.Options).ConnectionString));
+        var scopes = services.GetRequiredService<ITenantScopeFactory<string>>();
+
+        foreach (var tenant in new[] { Acme, Globex })
+        {
+            await using var scope = scopes.CreateScope(tenant);
+            await scope.ServiceProvider.GetRequiredService<PooledNotesContext>().Notes.CountAsync(TestContext.Current.CancellationToken);
+        }
+
+        connectionStrings.Should().Equal([null]);
+    }
+
     private sealed class StampObserver : SaveChangesInterceptor
     {
         public List<string> TenantIds { get; } = [];
@@ -760,7 +815,8 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
         Action<IServiceCollection>? configure = null,
         bool context = true,
         IInterceptor? interceptor = null,
-        int maxDatabases = 1000)
+        int maxDatabases = 1000,
+        Action<DbContextOptionsBuilder>? onConfigure = null)
     {
         ServiceCollection services = [];
         services.AddLogging();
@@ -786,6 +842,7 @@ public abstract class DatabasePerTenantTests(bool pooled) : IAsyncLifetime
                     (_, options) =>
                     {
                         options.UseSqlite();
+                        onConfigure?.Invoke(options);
 
                         if (interceptor is not null)
                         {

@@ -32,7 +32,8 @@ An application has one store and one tenant key type. Remove the second `UseStor
 
 ## Queries return no rows for a valid tenant
 
-With no tenant current, the query filter matches nothing. Check:
+With no tenant current, the query filter matches nothing, and warning 2012 is logged the first time for each context
+type. Check:
 
 1. A tenant is in scope: `ITenantContext<TKey>.HasTenant` must be true at the query. On the web, `UseTenantry()` must
    have run and resolved one. In a worker, the query must run inside an `ITenantScopeFactory` scope (or after
@@ -41,6 +42,9 @@ With no tenant current, the query filter matches nothing. Check:
    `400` instead of empty results.
 3. The tenant id is not the key type's default. `Guid.Empty`, `0` and an empty string mean "no tenant", and making
    such a tenant current throws `ArgumentException`.
+4. The rows have a tenant. Rows that were in the table before it had a `TenantId` column hold the key type's default, and
+   belong to no tenant. `IgnoreQueryFilters()` shows them. Assign them with SQL
+   ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)).
 
 An entity with another `TKey` than the one registered fails the model instead
 ([below](#the-model-fails-to-build-with-tenantisolationviolationexception-or-tenantry-is-not-registered)).
@@ -48,8 +52,8 @@ An entity with another `TKey` than the one registered fails the model instead
 ## Queries return all tenants' rows
 
 - `IgnoreQueryFilters()` was called, directly or in a shared queryable helper.
-- The entity does not implement `ITenantEntity<TKey>` (or derive from `TenantEntity<TKey>`), so it is global. To have
-  such types reported, set `OnUnmarkedEntityType`
+- The entity does not implement `ITenantEntity<TKey>` (or derive from `TenantEntity<TKey>`), so it is global.
+  Warning 2006 names such types, unless the application changed `OnUnmarkedEntityType`
   ([Entity types that are not tenant-owned](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - The context's options do not call `UseTenantry()`. Add it where the context is registered.
 
@@ -118,7 +122,7 @@ tenant shares with `[SharedAcrossTenants]` or `IsSharedAcrossTenants()`. The app
 ## `InvalidOperationException`: "UseTenantry() was called before its options had the application's services"
 
 Call `UseApplicationServiceProvider` before `UseTenantry()`, or set the option on the context with
-`UseTenantry(o => …)`. The error comes when the application sets `OnUnmarkedEntityType` to `Warn` or `Reject`.
+`UseTenantry(o => …)`. The error comes when the application sets `OnUnmarkedEntityType` to `Reject`.
 `AddDbContext` and its relatives set the services first.
 
 ## The model fails to build with `TenantIsolationViolationException` or "Tenantry is not registered"

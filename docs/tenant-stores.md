@@ -156,7 +156,8 @@ var admin = app.MapGroup("/admin/tenants").RequireAuthorization("admin").AllowMi
 admin.MapPost("/", async (NewTenant request, CatalogDbContext db, CancellationToken ct) =>
 {
     // The id can become part of a host name or a connection string, and must not collide with another's.
-    if (!System.Text.RegularExpressions.Regex.IsMatch(request.Id, "^[a-z0-9][a-z0-9-]{1,38}$"))
+    // End the pattern with \z: $ also matches before a final line break, which the resolvers then trim away.
+    if (!System.Text.RegularExpressions.Regex.IsMatch(request.Id, @"^[a-z0-9][a-z0-9-]{1,38}\z"))
         return Results.BadRequest("An id has 2 to 39 lower-case letters, digits and hyphens.");
 
     if (await db.Tenants.AnyAsync(t => t.TenantId == request.Id, ct))
@@ -190,6 +191,10 @@ public class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : DbCo
 public sealed record NewTenant(string Id, string Name);
 public sealed record TenantChange(string Name, bool IsActive);
 ```
+
+Check a new id as strictly wherever tenants can be created, a public sign-up above all. The resolvers trim white space
+from an identifier before the lookup, so a tenant stored as `"acme\n"` or `" acme"` is never found under its own id: its
+users, whose tokens name it, become acme's.
 
 Remove a tenant in steps: suspend it, delete its rows or its database, and delete it from the store last. Work already
 running as the tenant goes on after a suspension, so leave time between the first two. Never give a removed tenant's id to
@@ -245,7 +250,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 `CacheTenants` keeps each tenant the store finds in memory for the duration, by the id or identifier it was looked up
 with. It serves Tenantry's own lookups: the request middleware's and `ITenantLookup<TKey>`'s, which
 `ITenantScopeFactory.RunInScopeAsync` and Tenantry.Pro's jobs and messages use. A lookup that finds no tenant is not
-cached, so a tenant you add is found at once. `GetAllTenantsAsync` is never cached. Code that injects
+cached, so a tenant you add is found at once. Requests that arrive together for a tenant not yet cached, or whose entry
+has expired, each read the store. `GetAllTenantsAsync` is never cached. Code that injects
 `ITenantStore<TKey>` itself reads the store. The cache is bounded ([Cache limits](#cache-limits)).
 
 So a request that names no tenant, through a made-up subdomain, header, route value or claim, queries the store every

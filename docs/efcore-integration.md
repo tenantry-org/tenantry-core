@@ -105,12 +105,14 @@ case, `acme` and `ACME` are one tenant to the database: each one's queries retur
 deletes can change them. Tenantry compares ids exactly, so it cannot see this.
 
 SQL Server's and MySQL's default collations ignore case, and MySQL's also ignores accents. SQL Server ignores trailing
-spaces whatever the collation. PostgreSQL compares exactly by default, but not on a `citext` column or under a
+spaces whatever the collation, and MySQL does under every `PAD SPACE` collation, `utf8mb4_bin` among them. A fixed-length
+column (`char(n)`, `nchar(n)`) ignores them on any database. PostgreSQL compares exactly by default, but not on a `citext` column or under a
 nondeterministic collation.
 
-`Guid` or `int` keys avoid the question. So does a binary collation on `TenantId` (`UseCollation`), except that
-SQL Server still ignores trailing spaces. A store that reads tenants from a table keyed by the id, under the same collation, keeps ids
-apart: the key refuses a second id the collation takes for the first. `UseInMemoryStore` refuses two `string` ids that
+`Guid` or `int` keys avoid the question. So does a binary collation on a variable-length `TenantId` (`UseCollation`),
+except that SQL Server still ignores trailing spaces. On MySQL 8, use `utf8mb4_0900_bin`, which compares them. A store
+that reads tenants from a table keyed by the id, under the same collation, keeps ids apart: the key refuses a second id
+the collation takes for the first. `UseInMemoryStore` refuses two `string` ids that
 differ only in case; other collisions (accents, trailing spaces, `ß` and `ss` under some collations) are yours to
 avoid. A store of your own over configuration or another service guarantees nothing.
 
@@ -199,7 +201,7 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     }));
 ```
 
-A third option, `OnUnmarkedEntityType`, is off by default: see
+A third option, `OnUnmarkedEntityType`, reports the entity types that are neither tenant-owned nor marked as shared: see
 [Entity types that are not tenant-owned](#entity-types-that-are-not-tenant-owned).
 
 `OnSaveWithoutTransaction` applies to an all-or-nothing save when `Database.AutoTransactionBehavior` is `Never`.
@@ -267,8 +269,8 @@ builder.Services.AddTenantry<string>(tenant => tenant
 
 - It registers a scoped `AppDbContext` and an `IDbContextFactory<AppDbContext>`. Use it instead of `AddDbContext`,
   `AddDbContextPool` or `AddPooledDbContextFactory` ([why](#why-database-per-tenant-has-its-own-registration)).
-- A tenant's id becomes part of its connection string here. If tenants choose their own `string` ids, accept only letters,
-  digits and hyphens when one signs up: an id such as `x;Database=app_globex` would open another tenant's database. Or
+- A tenant's id becomes part of its connection string here. If tenants choose their own `string` ids, accept only ASCII
+  letters, digits and hyphens when one signs up: an id such as `x;Database=app_globex` would open another tenant's database. Or
   set the name with the provider's connection string builder, which quotes it.
 - The store that finds tenants needs a context of its own, as this one cannot be created before a tenant is found
   ([Writing a store](tenant-stores.md#writing-a-store)).
@@ -278,22 +280,29 @@ builder.Services.AddTenantry<string>(tenant => tenant
   new entities already stamped, and their changes are not checked.
 - `Pooled = true` pools contexts as `AddDbContextPool` does, with a pool for each tenant database, so the context needs
   a constructor that takes only its options. Unpooled, it can take other services.
-- The callback runs once for each tenant database, with the connection string already in the options, so what a provider
-  builds from it is the tenant's own, such as the data source behind Npgsql's `MapEnum`, `UseNodaTime` and
+- The callback runs once, with no connection string, and possibly while a tenant is current, so nothing in it may depend
+  on the tenant. Tenantry gives each tenant database a copy of the options with its connection string. What a provider
+  builds from that is the tenant's own, such as the data source behind Npgsql's `MapEnum`, `UseNodaTime` and
   `ConfigureDataSource`. The options and pools of the 1,000 databases used last are kept
   ([`TenantDatabaseOptions`](api/tenantry-efcore-tenantdatabaseoptions.md)).
 - `ConfigureDbContext<AppDbContext>` applies here too. It must register a singleton, its default.
 - Creating a context with no current tenant throws `TenantNotResolvedException` (for `dotnet ef`, see
   [Migrations](#migrations)).
 - With only `GetConnectionStringAsync`, the scoped context can still be injected, but only asynchronous calls
-  (`ToListAsync`, `SaveChangesAsync`) work on it.
+  (`ToListAsync`, `SaveChangesAsync`) work on it. With Npgsql's `MapEnum`, `UseNodaTime` or `ConfigureDataSource`, it
+  cannot create a missing database: call `EnsureCreatedAsync` or `MigrateAsync` on a context from
+  `CreateDbContextAsync`.
 
 Like `UseResolver<T>()`, it returns the builder without its key type ([Registration](core-concepts.md#registration)).
 Its [API reference](api/microsoft-extensions-dependencyinjection-tenantryefcoretenantbuilderextensions.md) says what
 each of these rules throws, and when.
 
-The tenant filter and write checks still apply, so a connection string pointing at the wrong database shows no rows and
-rejects writes. A guard also checks the connection before a context opens it and before every command. The connection
+Give every tenant a database of its own. The tenant filter still applies, so when a connection string names another
+tenant's database, the other tenant's rows are not shown, and updates and deletes do not find them. But new rows are
+saved there, stamped with the current tenant, and entities that are not tenant-owned are read and written in full, with
+nothing logged. Check the strings yourself when you add a tenant.
+
+A guard checks the connection before a context opens it and before every command. The connection
 must have been set for this context (and, pooled, this lease) and belong to the current tenant. A context used after a
 switch to another tenant throws `TenantIsolationViolationException`, even with its connection already open. So does one
 whose connection or connection string your code replaced. Use SQLite in-memory tenant databases only in tests. The
@@ -324,6 +333,24 @@ builder.Services.AddTenantry<string>(tenant => tenant
 ```
 
 The [`DatabasePerTenant` sample](../samples/Tenantry.Samples.DatabasePerTenant) gives each tenant its own SQLite file.
+
+### Connections
+
+An ADO.NET provider keeps a connection pool for each connection string, so each tenant database gets its own. One
+instance of the application keeps at least one connection to every database used in the last few minutes, and the
+server's limit counts all of them: tenants in use × instances × connections each. PostgreSQL allows 100 by default, so an
+instance that serves more tenant databases than that within Npgsql's idle lifetime (300 seconds) fails with
+`53300: sorry, too many clients already`.
+
+- Close idle connections sooner in the tenants' connection strings. With Npgsql, that is
+  `Connection Idle Lifetime=10;Connection Pruning Interval=5`. `Pooling=false` keeps none, and opens one for each use.
+  A smaller `Maximum Pool Size` does not help with many databases, as each needs only one connection to count.
+- Raise the server's limit, or spread the databases over several servers.
+- PgBouncer also keeps a pool for each database and user, so in front of many databases it needs a small
+  `default_pool_size`, a short `server_idle_timeout` or `max_db_connections`.
+
+Pooled contexts add up too, up to `PoolSize` for each database kept. Lower `MaxCachedDatabases` when that is too much
+memory ([`TenantDatabaseOptions`](api/tenantry-efcore-tenantdatabaseoptions.md)).
 
 ### Creating and migrating tenant databases
 
@@ -400,7 +427,7 @@ tenant.
 |-----------|-----------|-----------|
 | LINQ queries | Yes | Limited to the current tenant; with no tenant they match nothing. |
 | `SaveChanges` insert, update, delete | Yes | Inserts are stamped; updates and deletes must belong to the current tenant, checked in memory and in the SQL `WHERE` clause. Without a tenant, `OnMissingTenant` applies. |
-| `ExecuteUpdate`, `ExecuteDelete` | Yes | Limited to the current tenant's rows; with no tenant they affect nothing. An `ExecuteUpdate` that sets `TenantId` throws ([Details](#executeupdate-and-executedelete)). |
+| `ExecuteUpdate`, `ExecuteDelete` | Yes | Limited to the current tenant's rows; with no tenant they affect nothing. An `ExecuteUpdate` that sets `TenantId`, or the foreign key of an owned or many-to-many join row to its tenant-owned row, throws ([Details](#executeupdate-and-executedelete)). |
 | Many-to-many join rows | Yes | Limited to the current tenant's, in a query of the join entity's own set and in `ExecuteUpdate` and `ExecuteDelete` on it too. A save that adds, changes or deletes one confirms each tenant-owned end it names ([Many-to-many relationships](efcore-advanced.md#many-to-many-relationships)). |
 | Foreign keys to another tenant's row | No | A save checks the rows it writes, not the rows they reference. Include `TenantId` in the foreign key, so that the database refuses one ([below](#references-between-tenant-owned-rows)). |
 | `HasData` | Refused without a `TenantId` | A migration inserts the rows without `SaveChanges`, so nothing stamps them ([Migrations](#migrations)). |
@@ -454,8 +481,9 @@ tenant. Queries read all its rows, and saves write them without a tenant check. 
 a product catalogue or the tenant registry. The one exception is Tenantry.Pro's mixed mode, where a `Shared` tenant's
 context with an unmarked type is refused ([Mixed mode](https://tenantry.dev/docs/pro/mixed-mode#shared-tenants)).
 
-To catch a type left without `ITenantEntity<TKey>` by mistake, mark the shared types, with the attribute or in
-`OnModelCreating`. Then set `OnUnmarkedEntityType` so that `UseTenantry()` checks the rest:
+To catch a type left without `ITenantEntity<TKey>` by mistake, `UseTenantry()` logs a warning that names each type
+neither tenant-owned nor marked as shared. Mark the shared types, with the attribute or in `OnModelCreating`. Then, once
+every type is one or the other, have it refuse the next one that is not:
 
 ```csharp
 using Tenantry;
@@ -489,14 +517,15 @@ builder.Services.AddTenantry<Guid>(tenant => tenant
     .ConfigureEfCoreIsolation(options => options.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject));
 ```
 
-- `Allow`, the default, reports only an unmarked type with a required foreign key to a tenant-owned one, such as an
+- `Warn`, the default, logs warning 2006 and uses the model ([Diagnostics](diagnostics.md#logs) says how often).
+- `Allow` reports only an unmarked type with a required foreign key to a tenant-owned one, such as an
   `InvoiceLine` of a tenant-owned `Invoice`: every tenant reads its rows, so it most likely should be tenant-owned
   (warning 2009).
-- `Warn` logs warning 2006 and uses the model ([Diagnostics](diagnostics.md#logs) says how often).
 - `Reject` makes the context's first query or save throw `TenantIsolationViolationException` of kind
   `ModelConfiguration`, naming each unmarked type.
 
-Only a model with at least one tenant-owned type is checked, so a database-per-tenant context is not. Set the option
+Only a model with at least one tenant-owned type is checked, so a context with none, as many
+database-per-tenant contexts are, is not. Set the option
 for one context with `UseTenantry(o => …)`.
 
 A shared row that tenants' rows reference with a required foreign key is deleted together with every tenant's rows, as
@@ -540,6 +569,9 @@ dotnet ef database update
 
 - The `TenantId` column comes from your entity (`ITenantEntity<TKey>` or `TenantEntity<TKey>`). Tenantry creates no
   indexes.
+- Adding that column to a table with rows gives each of them the key type's default, which means no tenant, so no tenant
+  sees them until the migration assigns them
+  ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)).
 - `dotnet ef` builds the model with no tenant current, which does not affect the schema.
 - `HasData` for a tenant-owned entity must set each row's `TenantId`, or building the model throws. Give a new tenant its
   first rows with `SaveChanges` in its own scope instead.
@@ -586,7 +618,9 @@ no tenant can have the default id.
 
 ### ExecuteUpdate and ExecuteDelete
 
-An `ExecuteUpdate` that sets `TenantId`, or has a setter Tenantry cannot resolve, throws when the query is compiled.
+An `ExecuteUpdate` that sets `TenantId`, or has a setter Tenantry cannot resolve, throws when the query is compiled. So
+does one that sets the foreign key by which an owned row or a many-to-many join row belongs to a tenant-owned row, as
+Tenantry cannot check whose row the new value names. `SaveChanges` checks it, so load those rows and save them.
 [`UseTenantry`](api/microsoft-entityframeworkcore-tenantrydbcontextoptionsbuilderextensions.md) says which setters the
 guard resolves, and what it misses.
 

@@ -55,6 +55,16 @@ public sealed class EndpointSchemeTests
         (await SendAsync(app, "/default", a: "globex", b: "acme")).Status.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    // The default scheme ran as the tenant, so what it did for its user (a cookie renewed with the tenant's claims) was done
+    // as the tenant, even when the endpoint then runs as another user.
+    [Fact]
+    public async Task ADefaultUserOfAnotherTenant_IsRefused_WhenTheTenantWasCurrentAsTheySignedIn()
+    {
+        await using var app = await StartAsync("early", AnonymousOrMember);
+
+        (await SendAsync(app, "/api", a: "globex", b: "acme")).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
+
     [Theory]
     [MemberData(nameof(Pipelines))]
     public async Task AGlobalAuthorizeFilter_ThatNamesAScheme_IsCheckedToo(string pipeline)

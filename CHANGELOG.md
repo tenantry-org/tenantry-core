@@ -23,7 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `ITenantActivityValidator<TKey>` registered as scoped or transient is now refused. Register it as a singleton with
   `tenant.ValidateTenantActivity<TValidator>()`, and have it create a scope for any scoped service it needs
   ([Suspended and inactive tenants](docs/tenant-stores.md#suspended-and-inactive-tenants)).
-- A class of your own that implements `ITenantBuilder<TKey>` adds `ValidateTenantActivity<TValidator>()`.
+- A class of your own that implements `ITenantBuilder<TKey>` adds `ValidateTenantActivity<TValidator>()`, and the forms of
+  it and of `UseStore<TStore>()` that `ITenantBuilder` declares.
+- A gRPC client that relied on `Internal` or `Unimplemented` for a call without a tenant it may use now gets
+  `FailedPrecondition`, `NotFound` or `PermissionDenied`
+  ([Status codes](docs/aspnetcore-integration.md#status-codes)).
 - An HTTP or gRPC client with `UseTenantry()` and no address or in an application without `AddTenantry`, or a scoped
   or transient `ITenantConnectionStringProvider<TKey>` for `AddDbContextPerTenantDatabase`, now stops the host as it
   starts. Fix the registration the error names.
@@ -69,9 +73,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IgnoreQueryFilters()`: the set is now limited to the current tenant's rows.
 - With SQL Server and an `int` or `long` `TenantId` that is the table's primary key, the next migration removes the
   column's identity, which was never used. SQL Server cannot do that in place, so create the table again.
-- Mark or make tenant-owned the types warning 2009 names, and configure the relationships warning 2010 names with
+- Mark as shared, or make tenant-owned, each type warning 2006 names: `OnUnmarkedEntityType` is now `Warn` by default.
+  Set it to `Allow` to go without the warning. Configure the relationships warning 2010 names with
   `OnDelete(DeleteBehavior.Restrict)`, or turn 2010 off
   ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
+- If you built ASP.NET Core Identity from its guide, give a user's claims, logins, roles and tokens a tenant too: the
+  guide left them shared, so a query of your own on those sets read every tenant's rows. Existing rows take their user's
+  `TenantId` in the migration ([ASP.NET Core Identity](docs/aspnetcore-identity.md)).
 
 ### Security
 
@@ -79,7 +87,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tenant's pairs of ids, and `ExecuteUpdate` and `ExecuteDelete` on it changed them
   ([Many-to-many relationships](docs/efcore-advanced.md#many-to-many-relationships)).
 - An `ExecuteUpdate` that sets `TenantId` through an indexer property (`e => e["TenantId"]`) is refused like any other.
-
+- `ClaimsPrincipal.SetTenantClaim` removes the claims an identity provider sent whatever their case. OpenID Connect signs
+  users in with claims that compare case, and a cookie reads them back without, so a provider's `TENANT_ID` claim became a
+  second `tenant_id` on the next request: a tenant that ran its own provider could sign its users in to another tenant.
+- A request whose endpoint is chosen again after `app.UseTenantry()`, by URL rewriting or an error page, is checked for that
+  endpoint: it needs a tenant if the endpoint requires one, and the access validators see the user the endpoint signs in.
+- A tenant read from the signed-in user (`ResolveFromClaim`, or a resolver with `RequiresUser`) is read again when the
+  endpoint or your middleware signs in another user. If they name another tenant, the request gets `403`. Before, without an
+  access validator, they ran in the first user's tenant.
+- A Blazor Server component can run work that another tenant's request starts as its own circuit's tenant, with
+  `ITenantCircuit` (below). The guide said the circuit's tenant stayed current for all of the circuit's activity, but an event
+  raised in the process runs its handlers as the tenant that raised it, so a component that reloaded its data then showed
+  another tenant's rows ([Events from outside a circuit](docs/aspnetcore-integration.md#events-from-outside-a-blazor-server-circuit)).
+- The tenant administration example checks ids with a pattern that ends in `\z`. `$` accepted a line break at the end, which
+  the resolvers trim, so whoever could create `"acme\n"` got a tenant whose users were `acme`'s. If you copied it, change it and
+  look for ids with white space at either end ([Managing tenants](docs/tenant-stores.md#managing-tenants)).
 - `IsolateCaches()`, `IsolateOutputCache()` and per-tenant options refuse a tenant key type that does not read back what
   it writes. Before, a key type without a `ToString()` of its own gave every tenant the same key, so tenants shared
   cache entries, cached responses and options.
@@ -98,7 +120,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `UseStore<TStore>()` and `ValidateTenantActivity<TValidator>()` also follow a method that returns the builder without its
+  key type, such as `UseResolver<TResolver>()` ([Registration](docs/core-concepts.md#registration)).
+- `ITenantCircuit`, which `AddInteractiveServerComponents().AddTenantry()` registers: the tenant a Blazor Server circuit
+  opened with, and `RunAsync`, which runs a component's work as that tenant.
 - `ConfigureDbContext<TContext>` applies to a context registered with `AddDbContextPerTenantDatabase`.
+- Warning 2012, for a query of tenant-owned entities with no current tenant, which returns nothing. It is logged once for
+  each context type, and `IgnoreWarnings(TenantryWarnings.ReadWithoutTenant)` turns it off
+  ([Diagnostics](docs/diagnostics.md#logs)).
 - Warning 2009, for an entity type that belongs to a tenant's row and is not tenant-owned; warning 2010, for a shared row
   whose deletion deletes every tenant's rows that reference it; and event 2011, for an update or delete of an entity with
   no `TenantId`, whose message now says that the application built it ([Diagnostics](docs/diagnostics.md#logs)).
@@ -197,9 +226,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Finbuckle migration guide says that keeping `string` ids on SQL Server or MySQL logs warning 2007, and how to set
   a collation or turn it off
   ([Keep string tenant ids](docs/migrating-from-finbuckle.md#2-keep-string-tenant-ids)).
+- A guide to [adding Tenantry to an existing application](docs/existing-application.md): the entities to mark, giving the
+  rows you already have their tenant, and the code the change breaks.
+- The guides say what a tenant resolved from a header or claim needs with response caching and MVC's cache tag helpers
+  ([Caching](docs/caching.md#response-caching)), how to verify a tenant's custom domain
+  ([Identifiers other than the id](docs/tenant-resolution.md#identifiers-other-than-the-id)), what a gateway must do with
+  the tenant header ([Behind a gateway](docs/http-propagation.md#behind-a-gateway)), how many connections a database per
+  tenant uses ([Connections](docs/efcore-integration.md#connections)), how `IHttpClientFactory` handlers get a tenant's
+  options ([With IHttpClientFactory](docs/per-tenant-options.md#with-ihttpclientfactory)), and how to log an unhandled
+  exception with its tenant ([Logs](docs/diagnostics.md#logs)).
+- The database per tenant guide no longer says that a connection string that names another tenant's database has its
+  writes refused, or that the options callback runs for each database: new rows are saved there, and it runs once.
 
 ### Changed
 
+- `EfCoreIsolationOptions.OnUnmarkedEntityType` is `Warn` by default, so `UseTenantry()` names the entity types that are
+  neither tenant-owned nor marked as shared
+  ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 - The builder methods that do not use the key type (`ResolveFrom…`, `UseResolver(…)`, `RequireTenantByDefault`,
   `ValidateTenantAccessByClaim`, `IsolateOutputCache`, `IsolateCaches`, `CacheTenants`, `IgnoreWarnings`) return the
   builder as the type it was called on, so they also chain after `UseResolver<T>()` and the other methods that lose the
@@ -256,6 +299,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is shared and `Purchase` is tenant-owned, reads every tenant's purchases, and was not reported. Its title is now "A
   query that reads a tenant-owned entity ignores the tenant filter", and its message names the tenant-owned type the
   query reads. See [TNY1002](docs/analyzers.md#tny1002).
+- The samples, what the templates create and the documentation's examples are under MIT No Attribution (MIT-0), not
+  Apache-2.0, so copying them leaves no notice to keep.
 - The `SecureApi` sample has no code of its own: it builds the `tenantry-api` template's source files, so the
   integration tests run the code the template generates, and the docs name the template (`dotnet new tenantry-api`)
   as the starting point for an application. Outside Development it now redirects HTTP to HTTPS and sends HSTS, as the
@@ -271,6 +316,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new entity with a `string` tenant id whose `TenantId` is part of a key, as in the foreign keys the EF Core guide shows,
+  can be added without setting it: `TenantEntity<string>` starts it as an empty string, not `null`.
+- Deleting an entity built with another tenant's id no longer deletes that row's owned and many-to-many join rows when
+  `ChangeTracker.CascadeDeleteTiming` is `OnSaveChanges` and the save runs without a transaction.
+- `ExecuteUpdate` refuses to set the foreign key by which an owned row or a many-to-many join row belongs to a tenant-owned
+  row, which could move it to another tenant's, and a `TenantId` in a nested projection of a `LeftJoin` or `RightJoin`.
+- A pooled context from `AddDbContextPerTenantDatabase` on which code set another connection string or connection, and ran
+  no command, no longer leaves it for the next one to lease that context: it could be another tenant's database.
+- With only `GetConnectionStringAsync`, an injected context from `AddDbContextPerTenantDatabase` works with Npgsql's
+  `MapEnum`, `UseNodaTime` and `ConfigureDataSource`.
+- TNY1001 also reports a type keyed by `TenantId` and another property with `[PrimaryKey]`, and one whose key is named `ID`
+  or `<Type>ID`.
+- `dotnet new tenantry-api --tests` and `tenantry-worker --tests` create projects that build when the name is not a C#
+  namespace, such as `my-shop`.
 - `AddDbContextPerTenantDatabase` works with what an EF Core provider builds from the connection string. Npgsql's
   `MapEnum`, `UseNodaTime` and `ConfigureDataSource` threw on the first query.
 - An entity whose primary key is its `TenantId` can be inserted without setting it. EF Core generated a value, which

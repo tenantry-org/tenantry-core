@@ -128,6 +128,47 @@ public sealed class ServiceRegistrationTests
         registration.Services.Should().BeSameAs(services);
     }
 
+    [Fact]
+    public void ABuilderWithoutItsKeyType_StillTakesAStoreAndAnActivityValidator()
+    {
+        ServiceCollection services = new();
+
+        services.AddTenantry<string>(tenant =>
+        {
+            ITenantBuilder untyped = tenant;
+            untyped.UseStore<StubTenantStore>().ValidateTenantActivity<StubActivityValidator>()
+                .ValidateTenantActivity<StubActivityValidator>()
+                .Should().BeSameAs(tenant);
+        });
+
+        services.Should().ContainSingle(sd => sd.ServiceType == typeof(ITenantStore<string>))
+            .Which.Should().BeEquivalentTo(new
+            {
+                Lifetime = ServiceLifetime.Scoped,
+                ImplementationType = typeof(StubTenantStore),
+            });
+        services.Should().ContainSingle(sd => sd.ImplementationType == typeof(StubActivityValidator))
+            .Which.Lifetime.Should().Be(ServiceLifetime.Singleton);
+    }
+
+    [Fact]
+    public void ABuilderWithoutItsKeyType_RefusesATypeForAnotherKeyType_AndASecondStore()
+    {
+        ServiceCollection services = new();
+
+        var wrongStore = () => services.AddTenantry<Guid>(tenant => ((ITenantBuilder)tenant).UseStore<StubTenantStore>());
+        var wrongValidator = () => services.AddTenantry<Guid>(
+            tenant => ((ITenantBuilder)tenant).ValidateTenantActivity<StubActivityValidator>());
+        var secondStore = () => new ServiceCollection().AddTenantry<string>(
+            tenant => ((ITenantBuilder)tenant.UseStore<StubTenantStore>()).UseStore<StubTenantStore>());
+
+        wrongStore.Should().Throw<InvalidOperationException>()
+            .WithMessage("StubTenantStore does not implement ITenantStore<Guid>*");
+        wrongValidator.Should().Throw<InvalidOperationException>()
+            .WithMessage("StubActivityValidator does not implement ITenantActivityValidator<Guid>*");
+        secondStore.Should().Throw<InvalidOperationException>().WithMessage("A tenant store is already registered*");
+    }
+
     private sealed class RecordingRegistration : ITenantRegistration
     {
         public Type? KeyType { get; private set; }
@@ -159,6 +200,12 @@ public sealed class ServiceRegistrationTests
     {
         public string Visit<TKey>()
             where TKey : IEquatable<TKey>, IParsable<TKey> => typeof(TKey).Name;
+    }
+
+    private sealed class StubActivityValidator : ITenantActivityValidator<string>
+    {
+        public ValueTask<bool> IsActiveAsync(ITenantDescriptor<string> tenant, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(true);
     }
 
     private sealed class StubTenantStore : ITenantStore<string>

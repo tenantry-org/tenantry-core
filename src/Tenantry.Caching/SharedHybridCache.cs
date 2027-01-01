@@ -11,8 +11,9 @@ namespace Tenantry.Caching;
 /// Inject it where sharing is meant, so the constructor says so. Its keys and tags never name a tenant's entry, and a
 /// tenant's never name one of these. It is the <see cref="HybridCache"/> registered before <c>IsolateCaches()</c>,
 /// with its serializers and options, and works with or without a current tenant. A factory here runs with no current
-/// tenant, whoever calls, so a query through a tenant's <c>DbContext</c> fails rather than caching one tenant's rows
-/// for every tenant. It runs on the thread pool, without the caller's async context, activity and log scopes. A key
+/// tenant, whoever calls, so it cannot cache one tenant's rows for every tenant. Do not query tenant-owned entities in
+/// it: with a shared database the query returns no rows, and that empty result is cached for every tenant; with a
+/// database per tenant it throws. It runs on the thread pool, without the caller's async context, activity and log scopes. A key
 /// or tag of <c>*</c> (every entry) means every shared entry. For a keyed <see cref="HybridCache"/>, inject
 /// <c>[FromKeyedServices(key)] SharedHybridCache</c> with the same key.
 /// </remarks>

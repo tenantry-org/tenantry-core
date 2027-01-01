@@ -5,8 +5,9 @@
 // file; with SQL Server or PostgreSQL the delegate would return a different database (or server) per tenant in
 // the same way.
 //
-// The entities still implement ITenantEntity, so rows are stamped and filtered by tenant as well. That second
-// layer catches a connection string that points at the wrong database.
+// The entities still implement ITenantEntity, so rows are stamped and filtered by tenant as well. When a connection
+// string points at the wrong database, that second layer hides the other tenant's rows, though new rows are still
+// saved there.
 //
 // Run:
 //   dotnet run --project samples/Tenantry.Samples.DatabasePerTenant

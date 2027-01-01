@@ -194,9 +194,10 @@ controllers, and `.RequireTenant()` and `.AllowMissingTenant()` on minimal APIs 
 ## SignalR and Blazor Server
 
 A SignalR connection takes its tenant from the request that opened it, which `UseTenantry()` resolves like any other.
-The tenant then stays current for every hub method call on the connection, and for the activity of a Blazor Server
-circuit while the circuit uses that connection. The negotiate request and the later requests of a long-polling
-connection do not change it.
+The tenant then stays current for every hub method call on the connection, and for what the browser starts in a Blazor
+Server circuit: its events, JavaScript interop calls and navigations. It is not current for work that something else
+starts in the circuit ([Events from outside a circuit](#events-from-outside-a-blazor-server-circuit)). The negotiate
+request and the later requests of a long-polling connection do not change it.
 
 Resolve the tenant from the host, a subdomain, a claim, or a route value in the hub's path
 (`app.MapHub<ChatHub>("/{tenant}/chat")`). Do not resolve it from a header: a browser cannot set headers on a WebSocket
@@ -265,6 +266,65 @@ a circuit that stayed disconnected, and later resume its state in a new circuit,
 records the circuit's tenant in the state Blazor keeps. When the resuming request resolves another tenant or none, or
 the state records no tenant, as for a circuit paused before the check was added, the new circuit ends before it
 renders anything.
+
+### Events from outside a Blazor Server circuit
+
+> [!WARNING]
+> A component that handles an event raised in another request, a background service or a timer does so as the tenant of
+> *that* code, or as none. `InvokeAsync` does not change it. A handler that reloads its data shows its user the other
+> tenant's rows.
+
+`AddInteractiveServerComponents().AddTenantry()` also registers
+[`ITenantCircuit`](api/tenantry-itenantcircuit.md), which holds the circuit's tenant. Run the handler's work with it:
+
+```razor
+@implements IDisposable
+@inject OrderEvents Events
+@inject ITenantCircuit Circuit
+@inject IDbContextFactory<AppDbContext> Contexts
+
+@foreach (var order in _orders)
+{
+    <p>@order.Reference</p>
+}
+
+@code {
+    private List<Order> _orders = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Events.OrderSaved += OnOrderSaved;
+        await ReloadAsync();
+    }
+
+    // Another tenant's request can raise this, and is its current tenant here.
+    private void OnOrderSaved(object? sender, EventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await Circuit.RunAsync(ReloadAsync);
+            }
+            catch (Exception exception)
+            {
+                await DispatchExceptionAsync(exception);
+            }
+        });
+
+    private async Task ReloadAsync()
+    {
+        await using var db = await Contexts.CreateDbContextAsync();
+        _orders = await db.Orders.ToListAsync();
+        StateHasChanged();   // inside RunAsync, so child components load as the circuit's tenant too
+    }
+
+    public void Dispose() => Events.OrderSaved -= OnOrderSaved;
+}
+```
+
+`RunAsync` checks that the tenant is still active before it runs the work, and restores what was current after it. Use
+it for a timer's callback, a message subscription and `IObservable` too. An event that every tenant's components receive
+should also say which tenant it concerns, so that they can skip the others'.
 
 ## GraphQL
 

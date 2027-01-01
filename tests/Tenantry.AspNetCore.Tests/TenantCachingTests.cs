@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Caching.Distributed;
@@ -165,6 +166,50 @@ public sealed class TenantCachingTests
     }
 
     private static IServiceCollection Services(WebApplication app) => app.Services.GetRequiredService<ServicesHolder>().Collection;
+
+    [Fact]
+    public async Task AKeyTypeThatWritesEveryIdAlike_IsRefused_RatherThanSharingResponses()
+    {
+        AlikeId acme = new() { Value = "acme" };
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddOutputCache();
+        builder.Services.AddTenantry<AlikeId>(tenant => tenant
+            .ResolveFromHeader("X-Tenant-Id")
+            .UseInMemoryStore([new TenantDescriptor<AlikeId> { TenantId = acme, Name = "Acme" }])
+            .IsolateOutputCache());
+        await using var app = builder.Build();
+        app.UseTenantry();
+        app.UseOutputCache();
+        app.MapGet("/now", () => "cached").CacheOutput();
+        await app.StartAsync(Ct);
+        using var client = Client(app, "acme");
+
+        // ReSharper disable once AccessToDisposedClosure
+        await FluentActions.Awaiting(() => client.GetAsync("/now", Ct))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*AlikeId.TryParse does not read back*");
+    }
+
+    // A class without a ToString() of its own.
+    private sealed class AlikeId : IEquatable<AlikeId>, IParsable<AlikeId>
+    {
+        public required string Value { get; init; }
+
+        public static AlikeId Parse(string s, IFormatProvider? provider) => new() { Value = s };
+
+        public static bool TryParse(string? s, IFormatProvider? provider, [NotNullWhen(true)] out AlikeId? result)
+        {
+            result = s is null ? null : new AlikeId { Value = s };
+            return result is not null;
+        }
+
+        public bool Equals(AlikeId? other) => other?.Value == Value;
+
+        public override bool Equals(object? obj) => Equals(obj as AlikeId);
+
+        public override int GetHashCode() => Value.GetHashCode(StringComparison.Ordinal);
+    }
 
     private static async Task<WebApplication> StartAsync(
         bool outputCacheFirst = false, RecordingLoggerProvider? logs = null, string? tenantryOnlyOutside = null)

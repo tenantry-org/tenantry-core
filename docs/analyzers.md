@@ -66,14 +66,17 @@ Tenant descriptors and registries:
 
 - A tenant descriptor (a type that implements `ITenantDescriptor<TKey>`) is not reported.
 - A type whose key is, or may be, its `TenantId`, as a tenant registry's is, is not reported. That is one with no
-  other key by EF Core's conventions (an `Id` or `<Type>Id` property, a `[Key]`, or a `[PrimaryKey]` without
-  `TenantId`).
-- A registry with a key of its own and a `TenantId` column, in a context with tenant-owned types, is reported. Mark it
-  `[SharedAcrossTenants]`.
+  other key by EF Core's conventions (an `Id` or `<Type>Id` property, a `[Key]`, or a `[PrimaryKey]` that names another
+  property).
+- A registry with a key of its own and a `TenantId` column, in a context with tenant-owned types, is reported, and so is
+  one keyed by `TenantId` and another property, such as a table of each tenant's members or domains. Mark it
+  `[SharedAcrossTenants]`, as it is read before there is a tenant.
 
-It does not see a type mapped only in an `IEntityTypeConfiguration<T>`, or reached only through a navigation. A
-marker called only through a delegate is not seen either, so mark those types `[SharedAcrossTenants]`
-([what it counts](#what-tny1001-counts-as-mapped-and-marked)).
+It does not see a type mapped only in an `IEntityTypeConfiguration<T>`, or reached only through a navigation, or a key
+set with `HasKey`. A marker called only through a delegate is not seen either, so mark those types
+`[SharedAcrossTenants]` ([what it counts](#what-tny1001-counts-as-mapped-and-marked)). At run time, Tenantry checks the
+model EF Core built and names every type that is neither tenant-owned nor marked
+([`OnUnmarkedEntityType`](efcore-integration.md#entity-types-that-are-not-tenant-owned)).
 
 ## TNY1002
 
@@ -96,7 +99,8 @@ var categories = await db.Categories
 - If the query is meant to cross tenants (an admin report, maintenance), put it behind an authorization check of its
   own, and suppress the warning there with the reason.
 - If it is meant to ignore another filter only, name that filter, which keeps the tenant filter:
-  `IgnoreQueryFilters(["SoftDelete"])`. A call that names filters is reported only when a name among them is the
+  `IgnoreQueryFilters(["SoftDelete"])`, or `IgnoreQueryFilters([TenantryQueryFilters.Application])` for one set without a
+  name ([Combining with your own query filters](efcore-integration.md#combining-with-your-own-query-filters)). A call that names filters is reported only when a name among them is the
   tenant filter's, `TenantryQueryFilters.Tenant`.
 
 The rule looks at one expression ([Details](#what-tny1002-looks-at)). It does not see:

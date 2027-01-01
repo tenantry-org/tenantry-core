@@ -10,8 +10,8 @@ namespace Tenantry;
 public static class TenantClaimsPrincipalExtensions
 {
     /// <summary>
-    /// Makes <paramref name="tenantId"/> the only tenant the user's claims name: removes every claim of the type from
-    /// all of the user's identities, whoever issued it, and adds one.
+    /// Makes <paramref name="tenantId"/> the only tenant the user's claims name: removes every claim of the type,
+    /// in upper or lower case, from all of the user's identities, whoever issued it, and adds one.
     /// </summary>
     /// <typeparam name="TKey">The tenant identifier type.</typeparam>
     /// <param name="user">The user, as the identity provider signed them in.</param>
@@ -44,7 +44,12 @@ public static class TenantClaimsPrincipalExtensions
 
         foreach (var identity in user.Identities)
         {
-            foreach (var claim in identity.FindAll(claimType).ToList())
+            // Not identity.FindAll, which the case-sensitive identity OpenID Connect signs in with overrides: a claim it
+            // leaves, such as TENANT_ID, counts as the tenant's once a cookie has stored the user, as the identity read back
+            // from it ignores case.
+            foreach (var claim in identity.Claims
+                         .Where(claim => string.Equals(claim.Type, claimType, StringComparison.OrdinalIgnoreCase))
+                         .ToList())
             {
                 identity.RemoveClaim(claim);
             }

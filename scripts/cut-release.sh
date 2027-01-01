@@ -8,16 +8,18 @@
 # a major, edit MinVerMinimumMajorMinor in that commit by hand before pushing. It never pushes or tags: it prints the
 # commands to do that (RELEASING.md). Usage, on master in a clean checkout, with gh signed in:
 #
-#   scripts/cut-release.sh <X.Y>      e.g. scripts/cut-release.sh 0.7
+#   scripts/cut-release.sh <X.Y>        e.g. scripts/cut-release.sh 0.7
+#   scripts/cut-release.sh <X.Y>-rc.1   the minor's first release candidate, X.Y.0-rc.1
 set -euo pipefail
 
-if [[ $# -ne 1 || ! "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-  echo "usage: $0 <X.Y>, the minor to release, e.g. 0.7" >&2
+if [[ $# -ne 1 || ! "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.1)?$ ]]; then
+  echo "usage: $0 <X.Y>[-rc.1], the minor to release, or its first release candidate, e.g. 0.7" >&2
   exit 2
 fi
 
-minor="$1"
-version="$minor.0"
+minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+candidate="${BASH_REMATCH[3]}"
+version="$minor.0$candidate"
 next="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1))"
 branch="release/$minor"
 undo="git checkout --force master && git reset --hard origin/master && git branch -D $branch"
@@ -60,8 +62,9 @@ absent_on_origin "refs/tags/v$version" ||
 current="$(sed -n 's:.*<MinVerMinimumMajorMinor>\(.*\)</MinVerMinimumMajorMinor>.*:\1:p' Directory.Build.props)"
 [[ "$current" == "$minor" ]] || fail "master works towards $current (MinVerMinimumMajorMinor), not $minor."
 ! grep -q "^## \[$version\]" CHANGELOG.md || fail "CHANGELOG.md already has a ## [$version] section."
-! grep -qxF "## Release $version" analyzers/*/AnalyzerReleases.Shipped.md ||
-  fail "An AnalyzerReleases.Shipped.md already has a ## Release $version section."
+# A candidate's rules ship under X.Y.0 too: the release-tracking analyzer takes only a numeric version (RS2007).
+! grep -qxF "## Release $minor.0" analyzers/*/AnalyzerReleases.Shipped.md ||
+  fail "An AnalyzerReleases.Shipped.md already has a ## Release $minor.0 section."
 # An entry is a line in the section that is neither blank nor a heading.
 awk '$0 == "## [Unreleased]" { section = 1; next } section && /^## / { exit } section && NF && !/^#/ { found = 1 }
   END { exit !found }' CHANGELOG.md || fail "CHANGELOG.md's ## [Unreleased] section has no entries, or is missing."
@@ -82,7 +85,7 @@ for unshipped in analyzers/*/AnalyzerReleases.Unshipped.md; do
   shipped="$(dirname "$unshipped")/AnalyzerReleases.Shipped.md"
   rules="$(sed '/^;/d' "$unshipped" | sed '/./,$!d')"
   [[ -n "$rules" ]] || continue
-  printf '%s\n\n## Release %s\n\n%s\n' "$(< "$shipped")" "$version" "$rules" > "$shipped"
+  printf '%s\n\n## Release %s\n\n%s\n' "$(< "$shipped")" "$minor.0" "$rules" > "$shipped"
   printf '%s\n\n' "$(sed -n '/^;/p' "$unshipped")" > "$unshipped"
 done
 
@@ -108,11 +111,17 @@ git cherry-pick -x "$release" > /dev/null
 property=MinVerMinimumMajorMinor
 sed "s:<$property>$minor</$property>:<$property>$next</$property>:" Directory.Build.props > Directory.Build.props.new
 mv Directory.Build.props.new Directory.Build.props
-# The note again, from before the release: it documents the next minor, and this one is on NuGet.org.
+# The note again, from before the release: it documents the next minor, and this one is on NuGet.org. After a candidate
+# it still links to the version before, which stays the newest release until X.Y.0.
+links=()
+[[ -n "$candidate" ]] || links=(
+  -e "/^> /s/\[[0-9.]* documentation\]/[$minor documentation]/"
+  -e "/^> /s/v[0-9][0-9.]* tag\]/v$version tag]/"
+  -e "/^> /s:/tree/v[0-9][0-9.]*):/tree/v$version):"
+)
 for file in README.md docs/README.md; do
-  git show "$head:$file" | sed -e "s/ (from $minor)//" -e "s/^\(> This branch documents Tenantry \)[0-9.]*,/\1$next,/" \
-    -e "/^> /s/\[[0-9.]* documentation\]/[$minor documentation]/" -e "/^> /s/v[0-9][0-9.]* tag\]/v$version tag]/" \
-    -e "/^> /s:/tree/v[0-9][0-9.]*):/tree/v$version):" > "$file"
+  git show "$head:$file" | sed -e "s/ (from $minor)//" \
+    -e "s/^\(> This branch documents Tenantry \)[0-9.]*,/\1$next,/" ${links[@]+"${links[@]}"} > "$file"
 done
 git commit --quiet -am "Releasing: master works towards $next (MinVerMinimumMajorMinor)"
 

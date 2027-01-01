@@ -52,7 +52,7 @@ public sealed class MySqlTenantIdCollationTests
 
     private sealed class ModelCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
     {
-        RelationalModelBuilderExtensions.UseCollation(modelBuilder, "utf8mb4_bin");
+        RelationalModelBuilderExtensions.UseCollation(modelBuilder, "utf8mb4_0900_bin");
         modelBuilder.Entity<TenantIdCollationTests.Order>();
     });
 
@@ -64,10 +64,10 @@ public sealed class MySqlTenantIdCollationTests
         modelBuilder.Entity<TenantIdCollationTests.Order>());
 
     private sealed class TableCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
-        modelBuilder.Entity<TenantIdCollationTests.Order>().UseCollation("utf8mb4_bin"));
+        modelBuilder.Entity<TenantIdCollationTests.Order>().UseCollation("utf8mb4_0900_bin"));
 
     private sealed class ColumnCollationContext(DbContextOptions options) : TenantIdCollationTests.ModelContext(options, modelBuilder =>
-        modelBuilder.Entity<TenantIdCollationTests.Order>().Property(order => order.TenantId).UseCollation("utf8mb4_bin"));
+        modelBuilder.Entity<TenantIdCollationTests.Order>().Property(order => order.TenantId).UseCollation("utf8mb4_0900_bin"));
 }
 
 internal static partial class DatabaseContainers

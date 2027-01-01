@@ -28,7 +28,14 @@ public static class TenantryWarnings
     /// </summary>
     public const int SharedRowCascade = 2010;
 
-    private static readonly int[] Ignorable = [StringTenantIdCollation, OrdinaryOptionsReadAsTenant, SharedRowCascade];
+    /// <summary>
+    /// Event 2012, from Tenantry.EfCore: a query of tenant-owned entities ran with no current tenant, so it returned
+    /// nothing.
+    /// </summary>
+    public const int ReadWithoutTenant = 2012;
+
+    private static readonly int[] Ignorable =
+        [StringTenantIdCollation, OrdinaryOptionsReadAsTenant, SharedRowCascade, ReadWithoutTenant];
 
     // Tenantry's own events are 1000 to 2999. Tenantry.Pro's are 3000 to 9999, and other integrations' 10000 and above
     // (docs/diagnostics.md).

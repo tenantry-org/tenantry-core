@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using AwesomeAssertions;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -128,15 +129,62 @@ public sealed class IsolationLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AChildWithoutITenantEntity_IsLoggedAsEvent2009_ByDefault()
+    public async Task AChildWithoutITenantEntity_IsLoggedAsEvent2009_WhenUnmarkedTypesAreAllowed()
     {
-        await UseModelAsync<ShopContext>();
+        await UseModelAsync<ShopContext>(Allow);
 
         var entry = _logs.Entries.Where(e => e.EventId.Id == 2009).Should().ContainSingle().Subject;
         entry.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning });
         entry.EventId.Name.Should().Be("DependentsNotIsolated");
         entry.Message.Should().Contain("ShopContext").And.Contain("ProductNote")
             .And.NotContain("Category,").And.NotContain("Rating", "it is marked as shared").And.NotContain("Audit", "its key is optional");
+    }
+
+    [Fact]
+    public async Task UnmarkedEntityTypes_AreLoggedByDefault()
+    {
+        await UseModelAsync<ShopContext>();
+
+        _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2006)
+            .Which.Message.Should().Contain("ProductNote").And.Contain("Category").And.NotContain("Rating", "it is marked as shared");
+        _logs.Entries.Should().NotContain(e => e.EventId.Id == 2009, "2006 names the same types");
+    }
+
+    [Fact]
+    public async Task AReadWithoutATenant_IsLoggedAsEvent2012_OncePerContextType()
+    {
+        _tenant.AsNone();
+        await using var db = await CreateAsync();
+        await using TestDbContext other = new((DbContextOptions<TestDbContext>)db.GetService<IDbContextOptions>());
+        (await db.Orders.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await other.Orders.ToListAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+
+        _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2012)
+            .Which.Should().BeEquivalentTo(new { LoggerName = "Tenantry.EfCore", Level = LogLevel.Warning })
+            .And.Subject.As<Recorder.Entry>().Message.Should().Contain("TestDbContext").And.Contain("ITenantScopeFactory");
+    }
+
+    [Fact]
+    public async Task ReadsOfEveryTenantsRows_OrAsATenant_AreNotLoggedAsEvent2012()
+    {
+        _tenant.AsNone();
+        await using var db = await CreateAsync();
+        (await db.Orders.IgnoreQueryFilters().CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        _tenant.As("acme");
+        (await db.Orders.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+
+        _logs.Entries.Should().NotContain(e => e.EventId.Id == 2012);
+    }
+
+    [Fact]
+    public async Task AReadWithoutATenantTheApplicationMeans_IsNotLogged()
+    {
+        _tenant.AsNone();
+        await using var db = await CreateAsync(configure: services => services.AddTenantry<string>(tenant =>
+            tenant.IgnoreWarnings(TenantryWarnings.ReadWithoutTenant)));
+        (await db.Orders.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+
+        _logs.Entries.Should().NotContain(e => e.EventId.Id == 2012);
     }
 
     [Fact]
@@ -158,7 +206,7 @@ public sealed class IsolationLogTests : IAsyncDisposable
             tenant.IgnoreWarnings(TenantryWarnings.SharedRowCascade)));
 
         _logs.Entries.Should().NotContain(e => e.EventId.Id == 2010);
-        _logs.Entries.Should().Contain(e => e.EventId.Id == 2009);
+        _logs.Entries.Should().Contain(e => e.EventId.Id == 2006);
     }
 
     [Theory]
@@ -179,6 +227,9 @@ public sealed class IsolationLogTests : IAsyncDisposable
         _logs.Entries.Should().ContainSingle(e => e.EventId.Id == 2011).Which.EventId.Name.Should().Be("ChangeWithoutTenantId");
         _logs.Entries.Should().NotContain(e => e.EventId.Id == 2001, "an alert on violations must not fire for it");
     }
+
+    private static void Allow(IServiceCollection services) => services.AddTenantry<string>(tenant =>
+        tenant.ConfigureEfCoreIsolation(options => options.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Allow));
 
     // Two contexts of one model, so a warning logged for each would show. Each test has a context type of its own, as
     // EF Core keeps a model for the context type.
@@ -210,12 +261,16 @@ public sealed class IsolationLogTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
 
-    private async Task<TestDbContext> CreateAsync(EfCoreIsolationOptions? isolation = null)
+    private async Task<TestDbContext> CreateAsync(EfCoreIsolationOptions? isolation = null, Action<IServiceCollection>? configure = null)
     {
         var services = DbContextFactory.Services(
             _tenant,
             isolation,
-            collection => collection.AddLogging(logging => logging.AddProvider(_logs)));
+            collection =>
+            {
+                configure?.Invoke(collection);
+                collection.AddLogging(logging => logging.AddProvider(_logs));
+            });
         TestDbContext db = new(TestDbOptions.For<TestDbContext>()
             .UseSqlite(_connection)
             .UseApplicationServiceProvider(services)

@@ -12,6 +12,7 @@ sure, start with a shared database.
 | Migrations | Once | Once for each tenant | Once for each tenant | Once, and once for each separate tenant |
 | Restoring one tenant | By hand, from a restored copy | Restore its database | By hand, from a restored copy | As for that tenant |
 | One tenant's load | Slows the others, unless you limit it | Can move to another server | Slows the others | Large tenants can move out |
+| Connections to the server | One pool | A pool for each tenant database, all counted in the server's limit ([Connections](efcore-integration.md#connections)) | One pool | One pool, and one for each separate tenant |
 | Reporting across tenants | One query | A query for each database | A query for each schema | Both |
 | Databases | Any EF Core relational provider | Any EF Core relational provider | SQL Server, PostgreSQL | SQL Server, PostgreSQL |
 
@@ -36,8 +37,9 @@ with every tenant.
 Your entities, queries and endpoints stay the same: every way uses `ITenantEntity<TKey>` and the same resolution. What
 changes is how the context is registered, and the data has to be copied. So:
 
-- Make tenant-owned entities `ITenantEntity<TKey>` whichever way you choose. With a database per tenant it still catches a
-  wrong connection string, and the rows can be merged later.
+- Make tenant-owned entities `ITenantEntity<TKey>` whichever way you choose. With a database per tenant it still hides
+  another tenant's rows when a connection string is wrong, though not what is saved there, and the rows can be merged
+  later.
 - Prefer `Guid` keys for your rows. With generated `int` keys, two tenants' databases hold the same ids, and merging them
   means renumbering.
 

@@ -24,8 +24,9 @@ internal static class Rules
     public static readonly DiagnosticDescriptor IgnoreQueryFilters = new(
         "TNY1002",
         "A query that reads a tenant-owned entity ignores the tenant filter",
-        "This query reads '{0}' and ignores the tenant filter, so it reads every tenant's '{0}' rows; if it is meant " +
-        "to cross tenants, suppress this warning there and say why",
+        "This query reads '{0}' and ignores the tenant filter, so it reads every tenant's '{0}' rows; to ignore only a " +
+        "filter of your own, name it (TenantryQueryFilters.Application if it has no name); if it is meant to cross " +
+        "tenants, suppress this warning there and say why",
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,

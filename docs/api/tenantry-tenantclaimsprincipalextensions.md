@@ -12,7 +12,7 @@ public static class TenantClaimsPrincipalExtensions
 
 ### `SetTenantClaim<TKey>(ClaimsPrincipal, TKey, string)`
 
-Makes `tenantId` the only tenant the user's claims name: removes every claim of the type from all of the user's identities, whoever issued it, and adds one.
+Makes `tenantId` the only tenant the user's claims name: removes every claim of the type, in upper or lower case, from all of the user's identities, whoever issued it, and adds one.
 
 ```csharp
 public static void SetTenantClaim<TKey>(this ClaimsPrincipal user, TKey tenantId, string claimType = "tenant_id") where TKey : IEquatable<TKey>, IParsable<TKey>

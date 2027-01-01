@@ -6,14 +6,15 @@ using Tenantry.AspNetCore.Internal;
 namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
-/// Tenantry's check of each Blazor Server circuit's activity.
+/// Tenantry's check of each Blazor Server circuit's activity, and its <see cref="ITenantCircuit"/>.
 /// </summary>
 public static class TenantryServerSideBlazorBuilderExtensions
 {
     /// <summary>
     /// Ends a Blazor Server circuit whose tenant no longer exists or is no longer active, at the circuit's next browser
     /// event, JavaScript interop call or navigation, so suspending or deleting a tenant stops the circuits it already
-    /// has open.
+    /// has open. Also adds <see cref="ITenantCircuit"/>, which a component uses to reload when something outside its
+    /// circuit tells it to.
     /// </summary>
     /// <param name="builder">The builder <c>AddInteractiveServerComponents()</c> or <c>AddServerSideBlazor()</c> returns.</param>
     /// <returns>The same <paramref name="builder"/> for chaining.</returns>
@@ -46,6 +47,11 @@ public static class TenantryServerSideBlazorBuilderExtensions
     /// A refused activity does not run, and Blazor ends the circuit as it does for any unhandled exception.
     /// </para>
     /// <para>
+    /// Only inbound activity is checked, and only it runs with the circuit's tenant current. An event handler that another
+    /// request, a background service or a timer calls runs with that caller's tenant, or none, inside
+    /// <c>InvokeAsync</c> too: run its work with <see cref="ITenantCircuit.RunAsync(Func{Task})"/>.
+    /// </para>
+    /// <para>
     /// An activity throws <see cref="InvalidOperationException"/> if Tenantry is not registered.
     /// </para>
     /// </remarks>
@@ -54,6 +60,7 @@ public static class TenantryServerSideBlazorBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, TenantActivityCircuitHandler>());
+        builder.Services.TryAddScoped<ITenantCircuit, TenantCircuit>();
         return builder;
     }
 }

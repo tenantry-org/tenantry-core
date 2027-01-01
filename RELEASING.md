@@ -60,23 +60,17 @@ Only the maintainer can push `v*` tags.
    git push origin v0.8.0
    ```
 
-The script makes only a minor's `X.Y.0`. To start with a release candidate, do step 2 by hand:
-
-1. From an up-to-date `master` whose head has passed CI, SonarCloud included (the check `scripts/cut-release.sh` makes):
-   `git switch -c release/0.8`.
-2. In `CHANGELOG.md`, add `## [0.8.0-rc.1] - YYYY-MM-DD` (today, UTC) below `## [Unreleased]`, so the section holds the
-   entries, and leave `## [Unreleased]` empty above it.
-3. Move the analyzer rules to `AnalyzerReleases.Shipped.md` under `## Release 0.8.0`, not `## Release 0.8.0-rc.1`:
-   the release-tracking analyzer takes only a numeric version, and fails the build (RS2007) on a prerelease one.
-4. Commit, then `git switch master` and `git cherry-pick -x release/0.8`, and raise `MinVerMinimumMajorMinor` in a
-   second commit.
+To start with a release candidate, run `scripts/cut-release.sh 0.8-rc.1` in step 2, and tag `v0.8.0-rc.1`. It does the
+same for `0.8.0-rc.1`, except that the analyzer rules ship under `## Release 0.8.0` (the release-tracking analyzer refuses
+a prerelease version) and the note in `master`'s README.md and docs/README.md still links to the release before.
 
 Later candidates and `v0.8.0` follow on the same branch, each from a pull request into it that adds its own
 `CHANGELOG.md` section (`## [0.8.0-rc.2]`, `## [0.8.0]`), as a patch does. A rule added after the first candidate
 joins the `## Release 0.8.0` table, which the analyzer accepts, rather than a second section. Every section added to
 `release/X.Y` is also added to `master`'s `CHANGELOG.md`, placed by version, before the tag is pushed: the release
 workflow refuses a tag whose section is missing from `origin/master`. The first candidate's section reaches `master` as
-the cherry-pick in step 4 above, so push `master` before its tag, as for a new minor.
+the script's cherry-pick, so push `master` before its tag, as for a new minor. When `v0.8.0` is out, change the links in
+that note on `master` to 0.8's documentation and the `v0.8.0` tag.
 
 ### Before 1.0
 
