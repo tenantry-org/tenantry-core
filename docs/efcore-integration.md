@@ -278,8 +278,9 @@ builder.Services.AddTenantry<string>(tenant => tenant
   new entities already stamped, and their changes are not checked.
 - `Pooled = true` pools contexts as `AddDbContextPool` does, with a pool for each tenant database, so the context needs
   a constructor that takes only its options. Unpooled, it can take other services.
-- The callback runs once for each tenant database, with the connection string already in the options, so what a provider
-  builds from it is the tenant's own, such as the data source behind Npgsql's `MapEnum`, `UseNodaTime` and
+- The callback runs once, with no connection string, and possibly while a tenant is current, so nothing in it may depend
+  on the tenant. Tenantry gives each tenant database a copy of the options with its connection string. What a provider
+  builds from that is the tenant's own, such as the data source behind Npgsql's `MapEnum`, `UseNodaTime` and
   `ConfigureDataSource`. The options and pools of the 1,000 databases used last are kept
   ([`TenantDatabaseOptions`](api/tenantry-efcore-tenantdatabaseoptions.md)).
 - `ConfigureDbContext<AppDbContext>` applies here too. It must register a singleton, its default.
@@ -292,8 +293,12 @@ Like `UseResolver<T>()`, it returns the builder without its key type ([Registrat
 Its [API reference](api/microsoft-extensions-dependencyinjection-tenantryefcoretenantbuilderextensions.md) says what
 each of these rules throws, and when.
 
-The tenant filter and write checks still apply, so a connection string pointing at the wrong database shows no rows and
-rejects writes. A guard also checks the connection before a context opens it and before every command. The connection
+Give every tenant a database of its own. The tenant filter still applies, so when a connection string names another
+tenant's database, the other tenant's rows are not shown, and updates and deletes do not find them. But new rows are
+saved there, stamped with the current tenant, and entities that are not tenant-owned are read and written in full, with
+nothing logged. Check the strings yourself when you add a tenant.
+
+A guard checks the connection before a context opens it and before every command. The connection
 must have been set for this context (and, pooled, this lease) and belong to the current tenant. A context used after a
 switch to another tenant throws `TenantIsolationViolationException`, even with its connection already open. So does one
 whose connection or connection string your code replaced. Use SQLite in-memory tenant databases only in tests. The
@@ -324,6 +329,24 @@ builder.Services.AddTenantry<string>(tenant => tenant
 ```
 
 The [`DatabasePerTenant` sample](../samples/Tenantry.Samples.DatabasePerTenant) gives each tenant its own SQLite file.
+
+### Connections
+
+An ADO.NET provider keeps a connection pool for each connection string, so each tenant database gets its own. One
+instance of the application keeps at least one connection to every database used in the last few minutes, and the
+server's limit counts all of them: tenants in use × instances × connections each. PostgreSQL allows 100 by default, so an
+instance that serves more tenant databases than that within Npgsql's idle lifetime (300 seconds) fails with
+`53300: sorry, too many clients already`.
+
+- Close idle connections sooner in the tenants' connection strings. With Npgsql, that is
+  `Connection Idle Lifetime=10;Connection Pruning Interval=5`. `Pooling=false` keeps none, and opens one for each use.
+  A smaller `Maximum Pool Size` does not help with many databases, as each needs only one connection to count.
+- Raise the server's limit, or spread the databases over several servers.
+- PgBouncer also keeps a pool for each database and user, so in front of many databases it needs a small
+  `default_pool_size`, a short `server_idle_timeout` or `max_db_connections`.
+
+Pooled contexts add up too, up to `PoolSize` for each database kept. Lower `MaxCachedDatabases` when that is too much
+memory ([`TenantDatabaseOptions`](api/tenantry-efcore-tenantdatabaseoptions.md)).
 
 ### Creating and migrating tenant databases
 
@@ -540,6 +563,9 @@ dotnet ef database update
 
 - The `TenantId` column comes from your entity (`ITenantEntity<TKey>` or `TenantEntity<TKey>`). Tenantry creates no
   indexes.
+- Adding that column to a table with rows gives each of them the key type's default, which means no tenant, so no tenant
+  sees them until the migration assigns them
+  ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)).
 - `dotnet ef` builds the model with no tenant current, which does not affect the schema.
 - `HasData` for a tenant-owned entity must set each row's `TenantId`, or building the model throws. Give a new tenant its
   first rows with `SaveChanges` in its own scope instead.

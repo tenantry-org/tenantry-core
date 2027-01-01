@@ -72,6 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mark or make tenant-owned the types warning 2009 names, and configure the relationships warning 2010 names with
   `OnDelete(DeleteBehavior.Restrict)`, or turn 2010 off
   ([Entity types that are not tenant-owned](docs/efcore-integration.md#entity-types-that-are-not-tenant-owned)).
+- If you built ASP.NET Core Identity from its guide, give a user's claims, logins, roles and tokens a tenant too: the
+  guide left them shared, so a query of your own on those sets read every tenant's rows. Existing rows take their user's
+  `TenantId` in the migration ([ASP.NET Core Identity](docs/aspnetcore-identity.md)).
 
 ### Security
 
@@ -213,6 +216,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Finbuckle migration guide says that keeping `string` ids on SQL Server or MySQL logs warning 2007, and how to set
   a collation or turn it off
   ([Keep string tenant ids](docs/migrating-from-finbuckle.md#2-keep-string-tenant-ids)).
+- A guide to [adding Tenantry to an existing application](docs/existing-application.md): the entities to mark, giving the
+  rows you already have their tenant, and the code the change breaks.
+- The guides say what a tenant resolved from a header or claim needs with response caching and MVC's cache tag helpers
+  ([Caching](docs/caching.md#response-caching)), how to verify a tenant's custom domain
+  ([Identifiers other than the id](docs/tenant-resolution.md#identifiers-other-than-the-id)), what a gateway must do with
+  the tenant header ([Behind a gateway](docs/http-propagation.md#behind-a-gateway)), how many connections a database per
+  tenant uses ([Connections](docs/efcore-integration.md#connections)), how `IHttpClientFactory` handlers get a tenant's
+  options ([With IHttpClientFactory](docs/per-tenant-options.md#with-ihttpclientfactory)), and how to log an unhandled
+  exception with its tenant ([Logs](docs/diagnostics.md#logs)).
+- The database per tenant guide no longer says that a connection string that names another tenant's database has its
+  writes refused, or that the options callback runs for each database: new rows are saved there, and it runs once.
 
 ### Changed
 

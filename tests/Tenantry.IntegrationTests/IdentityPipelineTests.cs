@@ -101,7 +101,7 @@ public sealed class IdentityPipelineTests(SqlServerFixture fixture)
     private async Task<WebApplication> StartAsync<TUser, TContext>(
         Action<SecurityStampValidatorOptions, ITenantContext<string>> stamp, bool cookiePerTenant = false)
         where TUser : IdentityUser
-        where TContext : IdentityDbContext<TUser>
+        where TContext : DbContext
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.WebHost.UseTestServer();

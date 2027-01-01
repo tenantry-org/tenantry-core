@@ -27,7 +27,7 @@ Type parameters:
 Parameters:
 
 - `builder` [`ITenantBuilder`](tenantry-itenantbuilder.md): The tenant builder, after `UseConnectionStrings` (or another registration of [`ITenantConnectionStringProvider<TKey>`](tenantry-itenantconnectionstringprovider.md)).
-- `configure` `Action<IServiceProvider, DbContextOptionsBuilder>`: Configures the context's options, *without* a connection string: for example `(sp, options) => options.UseSqlServer()`.
+- `configure` `Action<IServiceProvider, DbContextOptionsBuilder>`: Configures the context's options, *without* a connection string: for example `(sp, options) => options.UseSqlServer()`. It runs once, possibly while a tenant is current, so nothing in it may depend on the tenant: each tenant database gets a copy of the options, with its connection string.
 - `configureContexts` `Action<TenantDatabaseOptions>`: Whether contexts are pooled, and how many are kept: for example `contexts => contexts.Pooled = true`.
 
 Returns: [`ITenantBuilder`](tenantry-itenantbuilder.md): The same builder, without its key type: call methods that need it (such as `UseConnectionStrings`) first.

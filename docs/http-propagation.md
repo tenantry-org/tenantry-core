@@ -139,6 +139,35 @@ A service that only other services call should not be reachable from outside at 
 already sends a token that names the tenant, `ResolveFromClaim` reads it from the token instead, and the header is not
 needed.
 
+### Behind a gateway
+
+A reverse proxy forwards the headers it was sent, `tenantry-tenant-id` among them. When the service trusts the gateway
+itself, by a token or certificate of the gateway's own, a client that sends the header chooses its tenant. So every proxy
+the service trusts must remove the header from its clients' requests. `UseTenantry()` does not apply to YARP, which has
+no `HttpClient` registration. Use a transform that always removes the header, and then adds the gateway's own tenant:
+
+```csharp
+using Tenantry;
+using Yarp.ReverseProxy.Transforms;
+
+builder.Services.AddReverseProxy()
+    .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+    .AddTransforms(context => context.AddRequestTransform(transform =>
+    {
+        // First, whether or not a tenant is current: the client may have sent one.
+        transform.ProxyRequest.Headers.Remove(TenantPropagation.HeaderName);
+
+        var current = transform.HttpContext.RequestServices.GetRequiredService<ITenantContext<Guid>>();
+        if (current.HasTenant)
+            transform.ProxyRequest.Headers.Add(TenantPropagation.HeaderName, TenantIds.FormatExact(current.CurrentTenantId));
+
+        return ValueTask.CompletedTask;
+    }));
+```
+
+A gateway that forwards the user's token, and that the service does not trust for itself, needs none of this: the check
+fails and the header is ignored.
+
 ## Another header
 
 The header name is fixed. To call a service that expects another header, set it from the current tenant in a

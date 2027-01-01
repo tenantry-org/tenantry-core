@@ -188,6 +188,7 @@ The rejections have an empty body. Add `builder.Services.AddProblemDetails()` fo
 
 ## Next steps
 
+- Your application already has data: [Adding Tenantry to an existing application](existing-application.md).
 - Before real tenants use it: the [production checklist](production-checklist.md).
 - Replace the in-memory store with a real one: [Tenant stores](tenant-stores.md).
 - Resolve tenants from subdomains, routes or claims: [Tenant resolution](tenant-resolution.md).

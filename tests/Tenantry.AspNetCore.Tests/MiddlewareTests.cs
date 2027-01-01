@@ -76,6 +76,35 @@ public sealed partial class MiddlewareTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnEndpointsException_IsLoggedOnce_WithTheTenant_ByAnExceptionHandlerAfterUseTenantry()
+    {
+        // docs/diagnostics.md: the usual handler, before UseTenantry(), logs after the tenant's log scope has closed.
+        RecordingLoggerProvider logs = new();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.AddProvider(logs);
+        builder.Services.AddTenantry<string>(tenant => tenant
+            .ResolveFromHeader("X-Tenant-Id")
+            .UseInMemoryStore([new TenantDescriptor<string> { TenantId = "acme", Name = "Acme Corp" }]));
+        await using var app = builder.Build();
+        app.UseExceptionHandler("/error");
+        app.UseTenantry();
+        app.UseExceptionHandler("/error");
+        app.MapGet("/error", (ITenantContext<string> ctx) => $"failed for {ctx.CurrentTenantId}");
+        app.MapGet("/fails", string () => throw new InvalidOperationException("no"));
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", "acme");
+
+        using var response = await client.GetAsync("/fails", TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.InternalServerError);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Be("failed for acme");
+        logs.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error)
+            .Which.ScopeProperties.Should().Contain(p => p.Key == "TenantId" && Equals(p.Value, "acme"));
+    }
+
+    [Fact]
     public async Task Request_WithNoTenantHeader_ContinuesWithoutTenant()
     {
         using var client = _app.GetTestClient();

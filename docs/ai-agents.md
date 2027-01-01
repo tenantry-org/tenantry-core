@@ -33,6 +33,10 @@ the tenant and keeps caches and options per tenant, but nothing keeps your data 
    the authenticated user.
 6. Add `app.UseTenantry()` after `app.UseAuthentication()` and `app.UseAuthorization()`, and before the endpoints, as
    below. [Pipeline ordering](aspnetcore-integration.md#pipeline-ordering) has the exceptions.
+7. In an application with data, ask which tenant each existing row belongs to, and assign them in the migration that adds
+   `TenantId`. Until then no tenant sees them
+   ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)). Do not guess: a wrong
+   answer shows one customer's rows to another.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;

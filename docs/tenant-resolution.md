@@ -69,7 +69,8 @@ their own domain, and your store's `FindByIdentifierAsync` maps it to a tenant. 
 address and one that is, or is under, one of `ExcludedDomains` (`localhost` by default). So a resolver added after it
 never runs for those hosts. Without the exclusion, your own hosts that are not tenants (`www.example.com`,
 `example.com`, `api.example.com`) each ask the store for a tenant on every request. A lookup that finds none is not
-[cached](tenant-stores.md#caching). The host name is returned in lower case and without a port
+[cached](tenant-stores.md#caching). Check that a domain belongs to the tenant before you save it
+([Identifiers other than the id](#identifiers-other-than-the-id)). The host name is returned in lower case and without a port
 ([`HostTenantResolver`](api/tenantry-aspnetcore-hosttenantresolver.md)).
 
 ### Route value
@@ -189,10 +190,21 @@ public sealed class AppTenantStore(CatalogDbContext db) : ITenantStore<Guid>
         await db.Tenants.ToListAsync(ct);
 
     // acme.example.com resolves "acme"; app.acme.com resolves "app.acme.com".
+    // A slug has no dot and a domain has one, so neither is ever taken for the other.
     public async ValueTask<ITenantDescriptor<Guid>?> FindByIdentifierAsync(string identifier, CancellationToken ct = default) =>
-        await db.Tenants.SingleOrDefaultAsync(t => t.Slug == identifier || t.CustomDomain == identifier, ct);
+        identifier.Contains('.')
+            ? await db.Tenants.SingleOrDefaultAsync(t => t.CustomDomain == identifier, ct)
+            : await db.Tenants.SingleOrDefaultAsync(t => t.Slug == identifier, ct);
 }
 ```
+
+Slugs and custom domains share one set of identifiers, and a tenant that sets its own can name another's. So:
+
+- Put a unique index on each column, and refuse a slug with a dot and a domain without one. With a lookup that compares
+  both columns at once, a tenant whose custom domain is another's slug makes every request to that tenant fail.
+- Before you save a custom domain, have the tenant prove it is theirs, for example with a DNS TXT record you gave them.
+  An index alone lets the first tenant that names a domain keep it from its owner.
+- Save domains in lower case, as the resolver returns them.
 
 Without it, the default parses the identifier as the key type and looks it up by id. A store keyed by the identifier
 itself (a `string` slug as the id) needs nothing more. To serve every request without a database

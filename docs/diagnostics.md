@@ -52,6 +52,17 @@ below.
 builder.Logging.AddJsonConsole(o => o.IncludeScopes = true);
 ```
 
+Entries written outside `app.UseTenantry()` have no `TenantId`: ASP.NET Core's "Request finished", and the unhandled
+exception that `app.UseExceptionHandler()` logs when it comes first, as it usually does. To have the tenant on the
+exception, add the handler again after Tenantry. The inner one then logs the endpoints' exceptions, once each, and the
+outer one still covers a failure to find the tenant:
+
+```csharp
+app.UseExceptionHandler("/error");
+app.UseTenantry();
+app.UseExceptionHandler("/error");   // logs an endpoint's exception with its TenantId
+```
+
 The names are public, in `TenantTelemetry`, so your own code can record the tenant the same way. `TenantIdTag` is
 `tenant.id` and `LogScopeName` is `TenantId`. `CreateLogScope` gives the scope's state, with the id formatted as
 Tenantry formats it (`TenantIds.Format`).

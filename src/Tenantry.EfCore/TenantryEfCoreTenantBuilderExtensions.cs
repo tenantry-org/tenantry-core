@@ -61,7 +61,8 @@ public static class TenantryEfCoreTenantBuilderExtensions
     /// <param name="builder">The tenant builder, after <c>UseConnectionStrings</c> (or another registration of <see cref="ITenantConnectionStringProvider{TKey}"/>).</param>
     /// <param name="configure">
     /// Configures the context's options, <em>without</em> a connection string: for example
-    /// <c>(sp, options) =&gt; options.UseSqlServer()</c>.
+    /// <c>(sp, options) =&gt; options.UseSqlServer()</c>. It runs once, possibly while a tenant is current, so nothing in it
+    /// may depend on the tenant: each tenant database gets a copy of the options, with its connection string.
     /// </param>
     /// <param name="configureContexts">
     /// Whether contexts are pooled, and how many are kept: for example <c>contexts =&gt; contexts.Pooled = true</c>.

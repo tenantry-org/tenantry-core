@@ -53,6 +53,28 @@ app.MapGet("/limits", (IOptionsSnapshot<LimitsOptions> limits) => limits.Value.M
   (`Get("name")`), and `ConfigureAll<T>(configure)` to every name. For authentication schemes, see
   [Authentication per tenant](authentication-per-tenant.md).
 
+### With IHttpClientFactory
+
+`IHttpClientFactory` keeps a client's message handlers for minutes and uses them for every tenant. An option read in a
+handler's constructor, or in `ConfigurePrimaryHttpMessageHandler`, is the first tenant's, for all of them. Read it where
+each client is configured, which runs for every `CreateClient`, with `IOptionsMonitor<T>`:
+
+```csharp
+using Microsoft.Extensions.Options;
+
+builder.Services.AddHttpClient("payments", (services, client) =>
+    client.DefaultRequestHeaders.Add(
+        "X-Api-Key", services.GetRequiredService<IOptionsMonitor<PaymentOptions>>().CurrentValue.ApiKey));
+
+public sealed class PaymentOptions
+{
+    public string ApiKey { get; set; } = "";
+}
+```
+
+In a `DelegatingHandler`, read `CurrentValue` in `SendAsync`. What belongs to the connection, such as a client
+certificate, needs a client name for each tenant, so that each has a handler of its own.
+
 ### Why IOptions keeps the ordinary value
 
 Code reads `IOptions<T>.Value` once and keeps it, often in a singleton's constructor:

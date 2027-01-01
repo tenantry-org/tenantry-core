@@ -41,6 +41,9 @@ With no tenant current, the query filter matches nothing. Check:
    `400` instead of empty results.
 3. The tenant id is not the key type's default. `Guid.Empty`, `0` and an empty string mean "no tenant", and making
    such a tenant current throws `ArgumentException`.
+4. The rows have a tenant. Rows that were in the table before it had a `TenantId` column hold the key type's default, and
+   belong to no tenant. `IgnoreQueryFilters()` shows them. Assign them with SQL
+   ([Adding Tenantry to an existing application](existing-application.md#3-write-the-migration)).
 
 An entity with another `TKey` than the one registered fails the model instead
 ([below](#the-model-fails-to-build-with-tenantisolationviolationexception-or-tenantry-is-not-registered)).

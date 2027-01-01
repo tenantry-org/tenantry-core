@@ -4,14 +4,15 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Tenantry.EfCore;
 using Tenantry.IntegrationTests.Providers;
 
 namespace Tenantry.IntegrationTests;
 
 /// <summary>
 /// ASP.NET Core Identity in a database its tenants share, as docs/aspnetcore-identity.md sets it up: the user type is
-/// tenant-owned and its user names are unique within a tenant, so each tenant's <see cref="UserManager{TUser}"/> sees its
-/// own users only.
+/// tenant-owned, with its claims, logins, roles and tokens, and its user names are unique within a tenant, so each tenant's
+/// <see cref="UserManager{TUser}"/> sees its own users only.
 /// </summary>
 public sealed class IdentityTests(SqlServerFixture fixture) : IAsyncLifetime
 {
@@ -29,7 +30,9 @@ public sealed class IdentityTests(SqlServerFixture fixture) : IAsyncLifetime
         ServiceCollection services = new();
         services.AddLogging();
         services.AddTenantry<string>(tenant => tenant.UseInMemoryStore([Acme, Globex]));
-        services.AddDbContext<IdentityContext>(options => options.UseSqlServer(connectionString).UseTenantry());
+        services.AddDbContext<IdentityContext>(options => options
+            .UseSqlServer(connectionString)
+            .UseTenantry(o => o.OnUnmarkedEntityType = UnmarkedEntityTypeBehavior.Reject));
         services.AddIdentityCore<TenantUser>()
             .AddRoles<IdentityRole>()
             .AddEntityFrameworkStores<IdentityContext>()
@@ -72,8 +75,7 @@ public sealed class IdentityTests(SqlServerFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task ARoleTheTenantsShare_ListsTheCurrentTenantsMembersOnly()
     {
-        await AsAsync(Acme, async (_, scope) =>
-            (await scope.GetRequiredService<RoleManager<IdentityRole>>().CreateAsync(new IdentityRole("admin"))).Succeeded.Should().BeTrue());
+        await CreateRoleAsync("admin");
 
         var acmeCarol = await CreateAsync(Acme, "carol", role: "admin");
         await CreateAsync(Globex, "carol", role: "admin");
@@ -101,8 +103,7 @@ public sealed class IdentityTests(SqlServerFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task TheSignInPrincipal_NamesTheUsersTenant_AndKeepsTheirRoles()
     {
-        await AsAsync(Acme, async (_, scope) =>
-            (await scope.GetRequiredService<RoleManager<IdentityRole>>().CreateAsync(new IdentityRole("admin"))).Succeeded.Should().BeTrue());
+        await CreateRoleAsync("admin");
         var id = await CreateAsync(Acme, "erin", role: "admin");
 
         await AsAsync(Acme, async (users, scope) =>
@@ -115,7 +116,53 @@ public sealed class IdentityTests(SqlServerFixture fixture) : IAsyncLifetime
         });
     }
 
+    [Fact]
+    public async Task WhatBelongsToAUser_BelongsToTheirTenant_AlsoInAQueryOfYourOwn()
+    {
+        await CreateRoleAsync("admin");
+        var id = await CreateAsync(Acme, "frank", role: "admin");
+        await AsAsync(Acme, async users =>
+        {
+            var frank = (await users.FindByIdAsync(id))!;
+            (await users.AddClaimAsync(frank, new Claim("department", "sales"))).Succeeded.Should().BeTrue();
+            (await users.AddLoginAsync(frank, new UserLoginInfo("Google", "google-frank", null))).Succeeded.Should().BeTrue();
+            (await users.ResetAuthenticatorKeyAsync(frank)).Succeeded.Should().BeTrue();
+
+            (await users.GetClaimsAsync(frank)).Should().ContainSingle(c => c.Value == "sales");
+            (await users.FindByLoginAsync("Google", "google-frank"))!.Id.Should().Be(id);
+            (await users.GetAuthenticatorKeyAsync(frank)).Should().NotBeNull();
+        });
+
+        (await CountsAsync(Acme)).Should().Be((1, 1, 1, 1));
+        (await CountsAsync(Globex)).Should().Be((0, 0, 0, 0));
+
+        async Task<(int Claims, int Logins, int Roles, int Tokens)> CountsAsync(TenantDescriptor<string> tenant)
+        {
+            await using var scope = _services.GetRequiredService<ITenantScopeFactory<string>>().CreateScope(tenant);
+            var db = scope.ServiceProvider.GetRequiredService<IdentityContext>();
+            return (await db.UserClaims.CountAsync(Ct), await db.UserLogins.CountAsync(Ct),
+                await db.UserRoles.CountAsync(Ct), await db.UserTokens.CountAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task ARoleWithMembersInAnotherTenant_IsNotDeleted()
+    {
+        await CreateRoleAsync("admin");
+        await CreateAsync(Globex, "grace", role: "admin");
+
+        await AsAsync(Acme, async (_, scope) =>
+        {
+            var roles = scope.GetRequiredService<RoleManager<IdentityRole>>();
+            var delete = async () => await roles.DeleteAsync((await roles.FindByNameAsync("admin"))!);
+            await delete.Should().ThrowAsync<DbUpdateException>();
+        });
+    }
+
     private const string Password = "Correct-horse-1";
+
+    private Task CreateRoleAsync(string name) => AsAsync(Acme, async (_, scope) =>
+        (await scope.GetRequiredService<RoleManager<IdentityRole>>().CreateAsync(new IdentityRole(name))).Succeeded.Should().BeTrue());
 
     private async Task<string> CreateAsync(TenantDescriptor<string> tenant, string userName, string? role = null)
     {
@@ -153,6 +200,26 @@ public sealed class TenantUser : IdentityUser, ITenantEntity<string>
     public string TenantId { get; set; } = null!;
 }
 
+public sealed class TenantUserClaim : IdentityUserClaim<string>, ITenantEntity<string>
+{
+    public string TenantId { get; set; } = null!;
+}
+
+public sealed class TenantUserLogin : IdentityUserLogin<string>, ITenantEntity<string>
+{
+    public string TenantId { get; set; } = null!;
+}
+
+public sealed class TenantUserRole : IdentityUserRole<string>, ITenantEntity<string>
+{
+    public string TenantId { get; set; } = null!;
+}
+
+public sealed class TenantUserToken : IdentityUserToken<string>, ITenantEntity<string>
+{
+    public string TenantId { get; set; } = null!;
+}
+
 /// <summary>The guide's claims factory: the user's tenant beside their roles.</summary>
 public sealed class TenantClaimsFactory(
     UserManager<TenantUser> users, RoleManager<IdentityRole> roles, IOptions<IdentityOptions> options)
@@ -166,7 +233,9 @@ public sealed class TenantClaimsFactory(
     }
 }
 
-public sealed class IdentityContext(DbContextOptions<IdentityContext> options) : IdentityDbContext<TenantUser>(options)
+public sealed class IdentityContext(DbContextOptions<IdentityContext> options)
+    : IdentityDbContext<TenantUser, IdentityRole, string, TenantUserClaim, TenantUserRole, TenantUserLogin,
+        IdentityRoleClaim<string>, TenantUserToken>(options)
 {
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -178,5 +247,11 @@ public sealed class IdentityContext(DbContextOptions<IdentityContext> options) :
         users.Metadata.RemoveIndex([users.Metadata.FindProperty(nameof(TenantUser.NormalizedUserName))!]);
         users.HasIndex(u => new { u.NormalizedUserName, u.TenantId }).HasDatabaseName("UserNameIndex").IsUnique();
         users.Property(u => u.TenantId).HasMaxLength(64);
+
+        // Roles are the same for every tenant. Deleting one that has members is refused, in any tenant.
+        builder.Entity<IdentityRole>().IsSharedAcrossTenants();
+        builder.Entity<IdentityRoleClaim<string>>().IsSharedAcrossTenants();
+        builder.Entity<TenantUserRole>().HasOne<IdentityRole>().WithMany().HasForeignKey(r => r.RoleId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
