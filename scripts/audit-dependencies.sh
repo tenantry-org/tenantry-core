@@ -35,7 +35,8 @@ audit() { # <name> <dotnet restore arguments>...
   if [[ -n "$advisories" ]]; then
     sed "s|\$|, in $name|" <<<"$advisories" >> "$findings"
   fi
-  if [[ -z "$advisories" ]] || grep -E 'error [A-Z]+[0-9]+' "$log" | grep -qvE 'error NU190[1-4]'; then
+  others="$(grep -E 'error [A-Z]+[0-9]+' "$log" | grep -vE 'error NU190[1-4]' || true)"
+  if [[ -z "$advisories" || -n "$others" ]]; then
     echo "- The restore of $name failed for another reason: see the run's log" >> "$findings"
   fi
 }
