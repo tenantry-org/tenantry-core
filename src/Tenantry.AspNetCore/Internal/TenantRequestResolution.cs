@@ -133,44 +133,14 @@ internal sealed class TenantRequestResolution<TKey>
     private async ValueTask<TenantResolution<TKey>> FindTenantAsync(HttpContext context, bool beforeAuthentication)
     {
         var cancellationToken = context.RequestAborted;
-        string? identifier = null;
-        var isTenantId = false;
-        ITenantResolver? userResolver = null;
-        List<ITenantResolver>? missedResolvers = null;
-
-        foreach (var resolver in context.RequestServices.GetServices<ITenantResolver>())
-        {
-            // Before authentication there is no user to read, for a claim or to trust a propagated tenant. Stop here rather
-            // than skip it, so a resolver added after it never wins over it: app.UseTenantry() resolves again, in order,
-            // once the user is known.
-            if (beforeAuthentication && resolver.RequiresUser)
-            {
-                break;
-            }
-
-            identifier = await resolver.ResolveAsync(context, cancellationToken).ConfigureAwait(false);
-
-            // An empty identifier is no identifier: the next resolver may have one.
-            if (!string.IsNullOrWhiteSpace(identifier))
-            {
-                isTenantId = resolver is PropagationHeaderTenantResolver;
-                userResolver = resolver.RequiresUser ? resolver : null;
-                break;
-            }
-
-            identifier = null;
-
-            if (RanTooEarly(resolver, context))
-            {
-                (missedResolvers ??= []).Add(resolver);
-            }
-        }
+        var (identifier, resolver, missedResolvers) = await IdentifyAsync(context, beforeAuthentication).ConfigureAwait(false);
 
         if (identifier is null)
         {
             return new(ResolutionResult.Missing, null, null, missedResolvers);
         }
 
+        var isTenantId = resolver is PropagationHeaderTenantResolver;
         var tenant = await LookUpAsync(identifier, isTenantId, cancellationToken).ConfigureAwait(false);
 
         if (tenant is null)
@@ -190,7 +160,42 @@ internal sealed class TenantRequestResolution<TKey>
             return new(ResolutionResult.Inactive, identifier, tenant, missedResolvers);
         }
 
+        var userResolver = resolver is { RequiresUser: true } ? resolver : null;
         return new(ResolutionResult.Resolved, identifier, tenant, missedResolvers, userResolver);
+    }
+
+    // The first identifier a resolver finds, in registration order, with that resolver, and those before it that ran too
+    // early to find one.
+    private static async ValueTask<(string? Identifier, ITenantResolver? Resolver, List<ITenantResolver>? MissedResolvers)>
+        IdentifyAsync(HttpContext context, bool beforeAuthentication)
+    {
+        List<ITenantResolver>? missedResolvers = null;
+
+        foreach (var resolver in context.RequestServices.GetServices<ITenantResolver>())
+        {
+            // Before authentication there is no user to read, for a claim or to trust a propagated tenant. Stop here rather
+            // than skip it, so a resolver added after it never wins over it: app.UseTenantry() resolves again, in order,
+            // once the user is known.
+            if (beforeAuthentication && resolver.RequiresUser)
+            {
+                break;
+            }
+
+            var identifier = await resolver.ResolveAsync(context, context.RequestAborted).ConfigureAwait(false);
+
+            // An empty identifier is no identifier: the next resolver may have one.
+            if (!string.IsNullOrWhiteSpace(identifier))
+            {
+                return (identifier, resolver, missedResolvers);
+            }
+
+            if (RanTooEarly(resolver, context))
+            {
+                (missedResolvers ??= []).Add(resolver);
+            }
+        }
+
+        return (null, null, missedResolvers);
     }
 
     // The authentication middleware has not run yet, so a resolver that reads the user saw none, or routing
